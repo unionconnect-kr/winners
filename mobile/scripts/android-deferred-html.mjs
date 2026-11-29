@@ -36,6 +36,8 @@ export function installStaffInvitation(html) {
   if (bind.length !== 1) throw Error('Expected one setup share button');
   html = replaceOnce(html,bind[0],"    bind('[data-setup-share]',inviteCurrentStoreStaff);");
   html = replaceOnce(html,'data-setup-share>직원에게 공유','data-setup-share>카카오톡·문자로 초대하기');
+  const peopleHeading = '<div class="s2-heading"><h2>직원</h2><button type="button" class="s2-button primary" data-staff-invite-share aria-haspopup="dialog">직원 초대하기</button></div>';
+  html = replaceOnce(html, '<h2>직원</h2><div class="owner-tabs">', peopleHeading + '<div class="owner-tabs">');
   html = replaceOnce(html,"staffAuthButton('copy-store-code','매장코드 복사')","staffAuthButton('copy-store-code','매장코드 복사')+'<button type=\"button\" class=\"setup-primary\" data-staff-invite-share>카카오톡·문자로 초대하기</button>'");
   html = replaceOnce(html,'  function bindOwnerUIEvents(){',`  function inviteCurrentStoreStaff(){
     window.MANEE_NATIVE.inviteStaff(async storeId=>{
@@ -44,8 +46,9 @@ export function installStaffInvitation(html) {
     });
   }
   function bindOwnerUIEvents(){
-    const shareStaffButton=document.querySelector('[data-staff-invite-share]');
-    if(shareStaffButton)shareStaffButton.onclick=inviteCurrentStoreStaff;`);
+    app.querySelectorAll('[data-staff-invite-share]').forEach(button => {
+      button.onclick = inviteCurrentStoreStaff;
+    });`);
   html = replaceOnce(html,'  async function finishOnboarding(){\n    const store=state.store;',`  async function finishOnboarding(){
     const store=state.store, storeId=currentStoreId(), userId=state.authProfile?.user_id;
     const firstSetup=state.storeOnboardingMap?.[store]===false && !(state.myStores||[]).some(name=>state.storeOnboardingMap?.[name]===true);`);
