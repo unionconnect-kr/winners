@@ -3,7 +3,7 @@ import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build} from 'esbuild';
-import {installDeferredOwnerSignup,installStaffInvitation} from './android-deferred-html.mjs';
+import {installDeferredOwnerSignup,installStaffInvitation,installSignupRoleConfirmation,recordConfirmedSocialRole} from './android-deferred-html.mjs';
 
 const mobile = fileURLToPath(new URL('..',import.meta.url));
 const environment = process.argv[2];
@@ -16,6 +16,7 @@ execFileSync(process.execPath,['scripts/build-release164.mjs','android','product
 });
 const info = JSON.parse(readFileSync(resolve(out,'build-info.json'),'utf8'));
 let html = installStaffInvitation(installDeferredOwnerSignup(readFileSync(resolve(out,'index.html'),'utf8')));
+html = installSignupRoleConfirmation(html);
 if (qa) {
   const origin = 'https://staging-services-disabled.invalid';
   html = html.replaceAll(info.servicesOrigin+'/.netlify/functions/',origin+'/.netlify/functions/');
@@ -27,6 +28,9 @@ if (qa) {
 }
 writeFileSync(resolve(out,'index.html'),html);
 appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/android-staff-invite.css'),'utf8'));
+appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/signup-role.css'),'utf8'));
+const social = resolve(out,'social-auth.js');
+writeFileSync(social,recordConfirmedSocialRole(readFileSync(social,'utf8')));
 writeFileSync(resolve(out,'app-config.js'),'window.MANEE_CONFIG = Object.freeze('+JSON.stringify({...cfg,socialProviders:{naver:true},androidDeferredTrial:true})+');\n');
 writeFileSync(resolve(out,'build-info.json'),JSON.stringify({...info,environment,projectRef:cfg.projectRef,
   versionName:'1.67',releaseVersion:'1.67',versionCode:68,signupCheckoutEnabled:false,androidDeferredTrial:true},null,2)+'\n');
