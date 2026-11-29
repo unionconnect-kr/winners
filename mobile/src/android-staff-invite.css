@@ -1,10 +1,107 @@
-.manee-invite-sheet { box-sizing:border-box; width:min(92vw,400px); max-height:85dvh; padding:24px; border:0; border-radius:20px; color:#21382c; background:white; font-family:inherit; }
-.manee-invite-sheet::backdrop { background:rgba(16,34,25,.46); }
-.manee-invite-sheet h2 { font-size:22px; margin:0 0 6px; }
-.manee-invite-sheet p { margin:10px 0; line-height:1.55; }
-.manee-invite-sheet .manee-invite-store { color:#267447; font-weight:700; }
-.manee-invite-sheet textarea { width:100%; box-sizing:border-box; min-height:110px; }
-.manee-invite-sheet button { display:block; width:100%; min-height:44px; margin-top:8px; border:1px solid #d8e4dc; border-radius:12px; background:#fff; color:#294e37; font:inherit; }
-.manee-invite-sheet [data-invite-send] { background:#16774c; color:white; font-weight:700; }
-.manee-invite-sheet [hidden] { display:none; }
-.manee-invite-sheet button:disabled { opacity:.5; }
+.manee-invite-sheet svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#manee-invite-help {
+  margin: 5px 0 20px;
+  color: var(--dialog-muted);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.manee-invite-ticket {
+  overflow: hidden;
+  border: 1px solid #d3e4d9;
+  border-radius: 16px;
+  background: #eef7f0;
+}
+.manee-invite-store-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 13px 18px;
+  color: #305d46;
+  font-size: .9375rem;
+  line-height: 1.45;
+}
+.manee-invite-store { min-width: 0; }
+.manee-invite-code-panel {
+  position: relative;
+  margin: 0 18px;
+  padding: 13px 0 17px;
+  border-top: 1px dashed #afcebb;
+}
+.manee-invite-code-panel::before, .manee-invite-code-panel::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #d3e4d9;
+  border-radius: 50%;
+  background: #fff;
+}
+.manee-invite-code-panel::before { left: -25px; }
+.manee-invite-code-panel::after { right: -25px; }
+.manee-invite-code-label { display: block; color: #476c56; font-size: .75rem; font-weight: 650; line-height: 1.55; }
+.manee-invite-code {
+  display: block;
+  margin-top: 3px;
+  color: #164b36;
+  font-family: ui-monospace, "Roboto Mono", monospace;
+  font-size: 1.875rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: .06em;
+  user-select: all;
+}
+.manee-invite-state:not(:empty) { display: block; margin-top: 6px; color: var(--dialog-muted); font-size: .9375rem; line-height: 1.5; }
+.manee-invite-sheet [data-invite-retry] {
+  justify-content: flex-start;
+  min-height: 44px;
+  padding: 6px 0;
+  color: var(--dialog-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.manee-invite-feedback { margin: 12px 0 5px; color: var(--dialog-muted); font-size: .875rem; line-height: 1.5; }
+.manee-invite-feedback:empty { margin: 0; }
+.manee-invite-sheet textarea {
+  display: block;
+  width: 100%;
+  min-height: 100px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--dialog-line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--dialog-ink);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+.manee-invite-sheet [data-invite-send] { width: 100%; margin-top: 20px; }
+.manee-invite-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  position: relative;
+  margin: 5px 0 -7px;
+}
+.manee-invite-actions::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 1px;
+  height: 13px;
+  transform: translateY(-50%);
+  background: var(--dialog-line);
+}
+.manee-invite-actions button { min-height: 44px; padding: 7px 4px; font-size: .875rem; }
+.manee-invite-actions svg { width: 16px; height: 16px; }
+.manee-invite-actions button:disabled { color: #7a877f; }

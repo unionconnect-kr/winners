@@ -1,28 +1,81 @@
-#manee-signup-role {
-  box-sizing: border-box;
-  width: min(calc(100% - 32px), 410px);
-  max-height: 90dvh;
-  margin: auto;
-  padding: 24px;
-  overflow-y: auto;
+#manee-signup-role fieldset {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 10px;
+  min-width: 0;
+  margin: 20px 0 0;
+  padding: 0;
   border: 0;
-  border-radius: 20px;
-  color: #1c3329;
+}
+#manee-signup-role label { position: relative; display: block; min-width: 0; cursor: pointer; }
+.signup-role-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  height: 100%;
+  padding: 16px 14px;
+  border: 1px solid var(--dialog-line);
+  border-radius: 16px;
+  background: #fbfcfa;
+}
+.signup-role-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 15px;
+  border-radius: 13px;
+}
+.signup-role-icon.owner { background: #f7edd9; color: #795a2d; }
+.signup-role-icon.staff { background: #e3f1e9; color: #276b50; }
+.signup-role-icon svg { width: 30px; height: 30px; }
+.signup-role-card strong { font-size: 1.125rem; line-height: 1.4; letter-spacing: -.04em; }
+.signup-role-card small { margin-top: 5px; color: var(--dialog-muted); font-size: .8125rem; line-height: 1.55; }
+#manee-signup-role input[type="radio"] {
+  appearance: none;
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 13px;
+  width: 19px;
+  height: 19px;
+  margin: 0;
+  border: 1.5px solid #8b9b91;
+  border-radius: 50%;
   background: #fff;
-  font: inherit;
+  cursor: pointer;
 }
-#manee-signup-role::backdrop { background: rgb(12 34 25 / 45%); }
-#manee-signup-role h2 { margin: 0 0 20px; font-size: 1.35rem; line-height: 1.4; }
-#manee-signup-role fieldset { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
-#manee-signup-role label {
-  display: flex; align-items: center; gap: 12px;
-  margin: 0; padding: 14px; border: 1px solid #cbd6ce; border-radius: 12px; cursor: pointer;
+#manee-signup-role input:checked { background: var(--dialog-accent); border-color: var(--dialog-accent); }
+#manee-signup-role input:checked::after {
+  content: "";
+  display: block;
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 4px;
+  height: 8px;
+  border: solid #fff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
 }
-#manee-signup-role label:has(:checked) { background: #edf6f0; border-color: #18734d; }
-#manee-signup-role input[type="radio"] { width: 20px; height: 20px; flex: none; margin: 0; accent-color: #18734d; }
-#manee-signup-role label strong, #manee-signup-role label small { display: block; }
-#manee-signup-role label small { margin-top: 3px; color: #506258; font-size: .85rem; line-height: 1.4; }
-#manee-signup-role .signup-role-actions { display: grid; grid-template-columns: 1fr 1.45fr; gap: 8px; margin-top: 22px; }
-#manee-signup-role button { min-height: 46px; margin: 0; padding: 8px; border: 1px solid #cbd6ce; border-radius: 10px; background: #fff; color: inherit; font: inherit; }
-#manee-signup-role button[type="submit"] { color: white; background: #18734d; border-color: #18734d; font-weight: 700; }
-#manee-signup-role button:disabled { color: #52625a; background: #e6ece8; border-color: #e6ece8; }
+#manee-signup-role input:checked + .signup-role-card {
+  border-color: var(--dialog-accent);
+  background: #f0f8f2;
+  box-shadow: inset 0 0 0 1px var(--dialog-accent);
+}
+#manee-signup-role input:focus-visible + .signup-role-card { outline: 3px solid #298354; outline-offset: 2px; }
+.signup-role-actions { display: grid; grid-template-columns: 1fr 1.7fr; gap: 10px; margin-top: 22px; }
+.signup-role-actions button[type="button"] { background: #f1f4f1; }
+@media (max-width: 22rem) {
+  #manee-signup-role fieldset { grid-template-columns: 1fr; }
+  .signup-role-card { display: grid; grid-template-columns: auto 1fr; align-content: center; column-gap: 12px; padding: 14px 38px 14px 12px; }
+  .signup-role-icon { grid-row: span 2; align-self: center; margin: 0; }
+  .signup-role-card small { margin-top: 2px; }
+  .signup-role-card small br { display: none; }
+  #manee-signup-role input[type="radio"] { top: 50%; transform: translateY(-50%); }
+}
+@media (forced-colors: active) {
+  #manee-signup-role input[type="radio"] { appearance: auto; }
+  #manee-signup-role input:checked::after { display: none; }
+  #manee-signup-role input:checked + .signup-role-card { outline: 2px solid Highlight; }
+}

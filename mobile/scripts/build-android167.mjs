@@ -27,6 +27,7 @@ if (qa) {
   Object.assign(info,{servicesOrigin:origin,androidPushProjectId:null,pushEnabled:false,releasePurpose:'staging'});
 }
 writeFileSync(resolve(out,'index.html'),html);
+appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/android-entry-dialog.css'),'utf8'));
 appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/android-staff-invite.css'),'utf8'));
 appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/signup-role.css'),'utf8'));
 const social = resolve(out,'social-auth.js');

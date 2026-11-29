@@ -77,3 +77,20 @@ test('failed code lookup keeps the send button disabled and manual copy remains 
   await document.querySelector('[data-invite-retry]').onclick();assert.equal(send.disabled,false);await send.onclick();
   assert.equal(document.querySelector('textarea').hidden,false);assert.equal(document.querySelector('textarea').value,staffInviteText('매장','CODE'));
 });
+test('copy feedback leaves the store and its code visible on the invitation', async () => {
+  const document = page();
+  const context = {role:'storeOwner', storeId:'s', userId:'u', storeName:'신촌점'};
+  let copied;
+  openStaffInvite({
+    document, getContext:() => context, loadCode:async () => 'TEST1234',
+    clipboard:{writeText:async text => { copied = text; }}
+  });
+  await settle();
+  await document.querySelector('[data-invite-copy]').onclick();
+  assert.equal(copied, staffInviteText('신촌점','TEST1234'));
+  assert.equal(document.querySelector('.manee-invite-store').textContent, '신촌점');
+  const code = document.querySelector('.manee-invite-code');
+  assert.equal(code.textContent, 'TEST1234');
+  assert.equal(code.hidden, false);
+  assert.equal(document.querySelector('[data-invite-copy-label]').textContent, '복사했어요');
+});
