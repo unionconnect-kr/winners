@@ -151,7 +151,8 @@ Deno.serve(async (req) => {
     if(smsClaimError || !smsClaim?.ok)return json({error:'phone_verification_required',message:'휴대폰 인증이 만료됐거나 이미 사용됐어요. 다시 인증해 주세요.'},400)
     const internalEmail = `u-${crypto.randomUUID().replaceAll('-', '')}@auth.manee.local`
     const { data: created, error: createError } = await admin.auth.admin.createUser({ email: internalEmail, password, email_confirm: true,
-      app_metadata: { manee_age_14_plus_confirmed: true, manee_age_confirmation_at: new Date().toISOString(),
+      app_metadata: { ...(body.signupBilling === 'android_deferred_60' ? {manee_signup_billing: 'android_deferred_60'} : {}),
+        manee_age_14_plus_confirmed: true, manee_age_confirmation_at: new Date().toISOString(),
         manee_age_confirmation_version: '14plus-2026-10-16', manee_age_confirmation_source: 'self-attestation' },
     })
     // A definitive weak-password rejection creates no identity. Restore only

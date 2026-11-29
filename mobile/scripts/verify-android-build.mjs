@@ -12,6 +12,12 @@ export function verifyAndroidAssets({info, appConfig, environment, environments,
   assert.equal(info.androidPushProjectId, firebaseProject);
   assert.ok(appConfig.includes(environments[environment].projectRef));
   assert.ok(!appConfig.includes(environments[environment === 'production' ? 'staging' : 'production'].projectRef));
+  if (info.versionName === '1.67') {
+    assert.equal(info.versionCode,68);
+    assert.equal(info.signupCheckoutEnabled,false);
+    assert.equal(info.androidDeferredTrial,true);
+    assert.match(appConfig,/"androidDeferredTrial":true/);
+  }
   if (environment === 'production') {
     assert.ok(['play-internal-setup','paid-pilot','store-update'].includes(releasePurpose), 'Unknown release purpose.');
     assert.equal(info.releasePurpose, releasePurpose, 'Wrong Android release purpose.');
@@ -19,12 +25,12 @@ export function verifyAndroidAssets({info, appConfig, environment, environments,
     if (releasePurpose === 'store-update') {
       assert.match(info.versionName, /^1\.\d{2}$/);
       const minor = Number(info.versionName.slice(2));
-      assert.ok(minor >= 45 && minor <= 66, 'Unsupported Android store version');
+      assert.ok(minor >= 45 && minor <= 67, 'Unsupported Android store version');
       assert.equal(info.versionCode, minor + 1);
       if (minor >= 46) assert.equal(info.usernameRecoveryEnabled, true);
       if (minor >= 47) assert.equal(info.smsResendSeconds, 30);
       assert.equal(info.pushEnabled, true);
-      assert.equal(info.signupCheckoutEnabled, true);
+      assert.equal(info.signupCheckoutEnabled, minor < 67);
       assert.equal(info.nativeAuthStorage, 'keystore-v1');
     }
     assert.equal(firebaseProject, 'manee-production-3eafa');

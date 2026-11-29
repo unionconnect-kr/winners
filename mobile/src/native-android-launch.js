@@ -13,7 +13,7 @@ const origin=new URL(window.MANEE_CONFIG.supabaseUrl).origin;
 window.MANEE_SOCIAL_NATIVE=createSocialNative({app:App,browser:Browser,
   scheme:ANDROID_PRODUCTION?'kr.co.manee.app':'kr.co.manee.app.staging',origin});
 guardAndroidSocial(window.MANEE_SOCIAL_NATIVE,origin);
-if(!ANDROID_PRODUCTION){
+if(!ANDROID_PRODUCTION && !window.MANEE_CONFIG?.androidDeferredTrial){
   window.MANEE_NATIVE.openSubscriptionStatus=()=>window.MANEE_NATIVE.openSettings();
   window.MANEE_NATIVE.subscriptionDenied=()=>window.MANEE_NATIVE.openSettings();
 }

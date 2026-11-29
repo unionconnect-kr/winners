@@ -70,3 +70,32 @@ test('social RPC enforces all consents before reserving email or claiming the pr
   assert.deepEqual(await state(f),{profile:false,email:false,phone:false,proof:'verified'});
  }
 });
+
+test('Android deferred signup enrolls a verified new social owner once and skips a previously registered social owner',async()=>{
+ const source=read('../supabase/migrations/20261129140250_android_owner_deferred_trial.sql');
+ const enroll=source.slice(source.indexOf('create function private.manee_enroll_android_owner_trial('),source.indexOf('create function private.manee_trial_verified_binding()'));
+ const social=source.slice(source.indexOf('create function private.manee_android_trial_social_signup('),source.indexOf('create function private.manee_android_trial_store_added()'));
+ await root();
+ await db.exec('begin');
+ try{
+  await db.exec(`create table private.owner_trial_used_phones(fingerprint bytea primary key);
+   create table private.android_owner_trials(user_id uuid primary key,starts_at timestamptz,ends_at timestamptz);
+   create table private.store_billing_enforcement(store_id uuid primary key,environment text);
+   create function private.manee_trial_phone_key(phone text) returns bytea language sql as $$select sha256(convert_to(phone,'UTF8'))$$;
+   create view public.store_memberships as select user_id,user_id as store_id,'owner'::text as role,'active'::text as status from public.synthetic_stores;`);
+  await db.exec(enroll+social);
+  const eligible=await fixture(91);
+  async function enter(f){
+   await db.exec('reset role;set role service_role');
+   return (await db.query('select public.manee_android_trial_social_signup($1,$2) as result',[f.uid,f.payload])).rows[0].result;
+  }
+  assert.equal((await enter(eligible)).alreadyRegistered,false);
+  assert.equal((await enter(eligible)).alreadyRegistered,true);
+  const old=await fixture(92);await signup(old);
+  assert.equal((await enter(old)).alreadyRegistered,true);
+  await root();
+  const check=await db.query("select user_id,ends_at-starts_at=interval '1440 hours' as sixty from private.android_owner_trials");
+  assert.deepEqual(check.rows,[{user_id:eligible.uid,sixty:true}]);
+  assert.equal((await state(eligible)).phone,true);
+ }finally{await db.exec('rollback;reset role');}
+});

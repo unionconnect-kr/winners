@@ -56,7 +56,7 @@ export function createAndroidBillingClient({playBilling, request, getContext, al
     },
     purchase: selection => run(async c => {
       const checkoutId=globalThis.crypto.randomUUID();
-      const info = await call(c, {action: 'prepare',checkoutId});
+      const info = await call(c, {action: 'prepare',checkoutId, ...(selection?.regularPlan ? {regularPlan:true} : {})});
       const claimed=info.testOnly===false && info.checkoutId===checkoutId;
       const release=async()=>{if(claimed)try{await call(c,{action:'release',checkoutId});}catch{/* Lease expires if the network is unavailable. */}};
       if(info.testOnly===false && !allowPaid){await release();throw Error('이 앱은 유료 결제를 지원하지 않아요. 앱을 업데이트해 주세요.');}
@@ -82,7 +82,7 @@ export function createAndroidBillingClient({playBilling, request, getContext, al
         if (selection?.productId !== info.productId || !selection.offerToken) throw Error('구독 요금을 다시 확인해 주세요.');
         playStarted=true;
         const purchased = await playBilling.purchase({productId: info.productId,
-          offerToken: selection.offerToken, accountId: info.accountId, profileId: info.profileId});
+          offerToken: selection.offerToken, ...(selection.regularPlan ? {regularPlan:true} : {}), accountId: info.accountId, profileId: info.profileId});
         unchanged(c);
         if (purchased.status==='cancelled')await release();
         if (purchased.status !== 'purchased') return purchased;

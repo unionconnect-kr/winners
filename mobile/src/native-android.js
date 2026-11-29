@@ -1,3 +1,5 @@
+import {createAndroidTrialUI} from './android-owner-trial.mjs';
+import {openStaffInvite} from './android-staff-invite.mjs';
 import { PushNotifications } from '@capacitor/push-notifications';
 import { App } from '@capacitor/app';
 import { createAndroidPush } from './android-push.js';
@@ -136,3 +138,20 @@ window.MANEE_NATIVE = {
     if (ANDROID_PRODUCTION) void loadAndroidAppInfo(dialog);
   },
 };
+
+if (window.MANEE_CONFIG?.androidDeferredTrial === true) {
+  const trials = createAndroidTrialUI({getContext:() => getContext(), billing, document,
+    openExisting:window.MANEE_NATIVE.openSubscriptionStatus.bind(window.MANEE_NATIVE)});
+  const invite = registerPlugin('ManeeStaffInvite');
+  Object.assign(window.MANEE_NATIVE,{
+    afterOwnerSignup:async () => ({status:'signed_up'}),
+    openSubscriptionStatus:trials.open,
+    subscriptionDenied:trials.open,
+    checkTrialExpiry:trials.checkExpiry,
+    inviteStaff:loadCode => openStaffInvite({getContext:() => getContext(),loadCode,
+      share:text => invite.share({text}),document,clipboard:navigator.clipboard})
+  });
+  document.addEventListener('visibilitychange',() => {
+    if (document.visibilityState === 'visible') void trials.checkExpiry();
+  });
+}

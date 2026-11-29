@@ -11,7 +11,11 @@ if(!['android','ios'].includes(platform)||process.argv[3]!=='production')throw E
 const config=JSON.parse(readFileSync(resolve(mobile,'../config/environments.json'),'utf8')).production;
 if(config.environment!=='production'||config.projectRef!=='bhwuuxcrzxespkjlmqxr'||config.supabaseUrl!==`https://${config.projectRef}.supabase.co`)throw Error('Unexpected release backend');
 const publicOrigin=new URL(JSON.parse(readFileSync(resolve(mobile,'../config/public-sites.json'),'utf8'))[0].origin).origin;
-const firebase=platform==='android'?androidFirebaseProject(resolve(mobile,'android/app/src/release/google-services.json'),'production'):null;
+// The isolated QA builder reuses the production layout transforms before
+// packaging staging-only assets. Release packaging still validates the native client config.
+const qaLayout = platform === 'android' && process.env.MANEE_ANDROID_QA_LAYOUT === 'staging';
+const firebase=qaLayout ? JSON.parse(readFileSync(resolve(mobile,'../config/android-firebase.json'),'utf8')).production.projectId :
+  platform==='android'?androidFirebaseProject(resolve(mobile,'android/app/src/release/google-services.json'),'production'):null;
 execFileSync(process.execPath,['scripts/build-feedback144.mjs',platform,'staging'],{cwd:mobile,stdio:'inherit'});
 const out=resolve(mobile,'www');
 writeFileSync(resolve(out,'index.html'),release145Html(readFileSync(resolve(out,'index.html'),'utf8'),platform,publicOrigin));

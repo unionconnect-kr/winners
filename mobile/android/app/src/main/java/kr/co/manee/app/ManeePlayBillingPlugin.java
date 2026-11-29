@@ -111,6 +111,15 @@ public class ManeePlayBillingPlugin extends Plugin implements PurchasesUpdatedLi
             }));
     }
 
+    private boolean isRegularMonthlyPlan(ProductDetails.SubscriptionOfferDetails offer) {
+        List<ProductDetails.PricingPhase> phases = offer.getPricingPhases().getPricingPhaseList();
+        if (offer.getOfferId() != null || !"monthly".equals(offer.getBasePlanId()) || phases.size() != 1) return false;
+        ProductDetails.PricingPhase price = phases.get(0);
+        return "KRW".equals(price.getPriceCurrencyCode()) && "P1M".equals(price.getBillingPeriod())
+            && price.getPriceAmountMicros() == 9900000000L
+            && price.getRecurrenceMode() == ProductDetails.RecurrenceMode.INFINITE_RECURRING;
+    }
+
     @PluginMethod public void purchase(PluginCall call) {
         String id = call.getString("productId"), offerToken = call.getString("offerToken");
         String accountId = call.getString("accountId"), profileId = call.getString("profileId");
@@ -122,7 +131,7 @@ public class ManeePlayBillingPlugin extends Plugin implements PurchasesUpdatedLi
             if (checkout != null) { call.reject("결제 처리 중이에요.", "PURCHASE_BUSY"); return; }
             boolean found = false;
             if (product.getSubscriptionOfferDetails() != null) for (ProductDetails.SubscriptionOfferDetails offer : product.getSubscriptionOfferDetails()) {
-                if (offerToken.equals(offer.getOfferToken())) found = true;
+                if (offerToken.equals(offer.getOfferToken()) && (!Boolean.TRUE.equals(call.getBoolean("regularPlan")) || isRegularMonthlyPlan(offer))) found = true;
             }
             if (!found) { call.reject("요금이 변경됐어요. 구독 요금을 다시 확인해 주세요.", "OFFER_CHANGED"); return; }
             checkout = call; checkoutProduct = id;

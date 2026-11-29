@@ -7,6 +7,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(ManeeReportFilesPlugin.class);
+        registerPlugin(ManeeStaffInvitePlugin.class);
         registerPlugin(ManeeSecureAuthPlugin.class);
         registerPlugin(ManeePlayBillingPlugin.class);
         registerPlugin(ManeeAppUpdatePlugin.class);

@@ -76,7 +76,9 @@ export function createHandler({ admin }) {
         ageConfirmed: true, termsAccepted:true,privacyAccepted:true,termsVersion: TERMS_VERSION, privacyVersion: TERMS_VERSION,
         recovery_email:recoveryEmail,session_id:sessionId,sms_challenge_id:body.sms_challenge_id,
         sms_proof_hash:await digest(body.sms_proof) };
-      const { data: result, error: signupError } = await admin.rpc('manee_social_signup', { p_user_id: user.id, p_payload: payload });
+      const signupRpc = body.role === 'owner' && body.signupBilling === 'android_deferred_60'
+        ? 'manee_android_trial_social_signup' : 'manee_social_signup';
+      const { data: result, error: signupError } = await admin.rpc(signupRpc, { p_user_id: user.id, p_payload: payload });
       if (signupError) {
         if (String(signupError.message).includes('phone_taken')) return json({error:'phone_taken',message:'이 휴대폰 번호로 가입된 아이디가 있어요. 기존 계정으로 로그인하거나 아이디·비밀번호 찾기를 이용해 주세요.'},409);
         if (String(signupError.message).includes('email_taken')) return json({error:'email_taken',message:'이미 사용 중인 이메일 주소예요. 다른 이메일을 입력하거나 기존 계정으로 로그인해 주세요.'},409);

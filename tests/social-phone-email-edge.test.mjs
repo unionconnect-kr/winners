@@ -55,3 +55,10 @@ test('Apple signup derives email from verified identity and ignores forged form 
   const bad=harness({provider:'apple',identityData});assert.equal((await bad.run({...signup,provider:'apple'})).body.error,'apple_email_unavailable');assert.equal(bad.calls.length,0);
  }
 });
+test('only deferred Android owner signups are sent to the trial registration RPC',async()=>{
+ for(const [overrides,name] of [[{signupBilling:'android_deferred_60'},'manee_android_trial_social_signup'],
+  [{signupBilling:'android_deferred_60',role:'staff'},'manee_social_signup'],[{},'manee_social_signup']]){
+  const h=harness();assert.equal((await h.run({...signup,...overrides})).status,201);
+  assert.equal(h.calls.at(-1).name,name);
+ }
+});

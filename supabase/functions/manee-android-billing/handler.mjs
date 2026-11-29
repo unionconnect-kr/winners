@@ -176,7 +176,8 @@ export function createHandler({client, api, service=null, testAccess=async()=>fa
       if(body.action==='prepare' && readyPaid && !readySandbox && !entitlement.active){
         stage='checkout_claim';
         if(!UUID.test(body.checkoutId || ''))return reply(400,{error:'invalid_request'});
-        const claim=await user.rpc('manee_android_billing_checkout_claim',{
+        const claimRpc = body.regularPlan === true ? 'manee_android_regular_checkout' : 'manee_android_billing_checkout_claim';
+        const claim=await user.rpc(claimRpc,{
           p_store_id:body.storeId,p_product_id:productId,p_checkout_id:body.checkoutId});
         if(claim.error || !['claimed','in_progress','active'].includes(claim.data?.status))
           return reply(503,{error:'billing_unavailable'});
