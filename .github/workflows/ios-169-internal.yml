@@ -3,55 +3,56 @@ on:
   push:
     branches: [codex/ios-169-testflight-20261130]
     paths: [.github/workflows/ios-169-internal.yml]
-permissions:
-  contents: read
+permissions: {}
 concurrency:
   group: manee-ios-169-testflight
   cancel-in-progress: false
 jobs:
   testflight:
-    if: github.repository == 'unionconnect-kr/winners' && github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-169-testflight-20261130' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-169-internal.yml@refs/heads/codex/ios-169-testflight-20261130'
+    if: github.repository_id == '1355899797' && github.actor_id == '339396058' && github.repository == 'unionconnect-kr/winners' && github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-169-testflight-20261130' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-169-internal.yml@refs/heads/codex/ios-169-testflight-20261130'
     runs-on: macos-15-intel
     timeout-minutes: 75
     defaults:
       run:
         shell: bash
     steps:
-      - name: Load the verified source from the unpublished company draft
+      - name: Retrieve the exact iPhone build from the private staging object
         env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: manee-ios-169-internal-private-input-20261130
-          INPUT_NAME: MANEE-iOS-1.69-169.1.1-internal.zip
-          INPUT_SIZE: '6698057'
-          INPUT_HASH: '77a6ff8209749d780c44d79360886957253f76ec8f18fd507e5c460c04e605db'
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS169_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
           mkdir -m 700 "$RUNNER_TEMP/manee-candidate"
           cd "$RUNNER_TEMP/manee-candidate"
-          gh api --hostname github.com repos/unionconnect-kr/winners/releases/462900291 > releases.json
-          jq -e '.id == 462900291 and .draft == true and .tag_name == env.RELEASE_TAG and
-            any(.assets[]; .id == 811041624 and .state == "uploaded" and .name == env.INPUT_NAME
-            and .size == (env.INPUT_SIZE | tonumber) and .digest == ("sha256:" + env.INPUT_HASH))' releases.json > /dev/null
-          gh api --hostname github.com -H 'Accept: application/octet-stream' repos/unionconnect-kr/winners/releases/assets/811041624 > input.zip
           python3 - <<'PY'
-          import hashlib, os, pathlib, zipfile, stat
-          path=pathlib.Path("input.zip")
-          assert path.stat().st_size==int(os.environ["INPUT_SIZE"])
-          assert hashlib.sha256(path.read_bytes()).hexdigest()==os.environ["INPUT_HASH"]
-          with zipfile.ZipFile(path) as src:
-              assert len(src.namelist())==len(set(src.namelist()))
+          import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
+          url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
+          host = 'obpkzecgswnfuyhwvncd.supabase.co'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.69-169.1.1-internal.zip'
+          if url.scheme != 'https' or url.netloc != host or url.path != path or not url.query or url.fragment:
+              raise SystemExit('Missing or invalid temporary build input')
+          origin = http.client.HTTPSConnection(host, timeout=45, context=ssl.create_default_context())
+          try:
+              origin.request('GET', url.path + '?' + url.query)
+              result = origin.getresponse()
+              if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
+              data = result.read(6698058)
+          finally:
+              origin.close()
+          if len(data) != 6698057 or hashlib.sha256(data).hexdigest() != '77a6ff8209749d780c44d79360886957253f76ec8f18fd507e5c460c04e605db':
+              raise SystemExit('Build input checksum mismatch')
+          with zipfile.ZipFile(io.BytesIO(data)) as src:
+              assert len(src.namelist()) == len(set(src.namelist()))
               for item in src.infolist():
-                  p=pathlib.PurePosixPath(item.filename)
-                  assert not p.is_absolute() and '..' not in p.parts and p.parts[0] in ('mobile','icons','release')
+                  p = pathlib.PurePosixPath(item.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and p.parts[0] in ('mobile', 'icons', 'release')
                   assert not stat.S_ISLNK(item.external_attr >> 16)
               src.extractall()
-          path.unlink()
           PY
-          rm releases.json
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
+          token: ''
       - name: Validate the prepared iPhone app and select Xcode
         run: |
           set -euo pipefail
