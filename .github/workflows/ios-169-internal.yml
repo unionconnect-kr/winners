@@ -29,13 +29,11 @@ jobs:
           umask 077
           mkdir -m 700 "$RUNNER_TEMP/manee-candidate"
           cd "$RUNNER_TEMP/manee-candidate"
-          gh api --hostname github.com repos/unionconnect-kr/winners/releases?per_page=100 > releases.json
-          asset_id=$(jq -er '[.[] | select(.draft == true and .tag_name == env.RELEASE_TAG)] |
-            if length == 1 then .[0] else error("Expected one private input draft") end |
-            [.assets[] | select(.state == "uploaded" and .name == env.INPUT_NAME and .size == (env.INPUT_SIZE | tonumber) and .digest == ("sha256:" + env.INPUT_HASH))] |
-            if length == 1 then .[0].id | numbers else error("Expected the pinned input") end' releases.json)
-          [[ "$asset_id" =~ ^[0-9]+$ ]]
-          gh api --hostname github.com -H 'Accept: application/octet-stream' "repos/unionconnect-kr/winners/releases/assets/$asset_id" > input.zip
+          gh api --hostname github.com repos/unionconnect-kr/winners/releases/462900291 > releases.json
+          jq -e '.id == 462900291 and .draft == true and .tag_name == env.RELEASE_TAG and
+            any(.assets[]; .id == 811041624 and .state == "uploaded" and .name == env.INPUT_NAME
+            and .size == (env.INPUT_SIZE | tonumber) and .digest == ("sha256:" + env.INPUT_HASH))' releases.json > /dev/null
+          gh api --hostname github.com -H 'Accept: application/octet-stream' repos/unionconnect-kr/winners/releases/assets/811041624 > input.zip
           python3 - <<'PY'
           import hashlib, os, pathlib, zipfile, stat
           path=pathlib.Path("input.zip")
