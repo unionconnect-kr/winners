@@ -18,7 +18,7 @@ jobs:
     steps:
       - name: Retrieve the exact iPhone build from the private staging object
         env:
-          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS169_INPUT_URL }}
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS169B2_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
@@ -28,7 +28,7 @@ jobs:
           import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
           url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
           host = 'obpkzecgswnfuyhwvncd.supabase.co'
-          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.69-169.1.1-internal.zip'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.69-169.1.2-internal.zip'
           if url.scheme != 'https' or url.netloc != host or url.path != path or not url.query or url.fragment:
               raise SystemExit('Missing or invalid temporary build input')
           origin = http.client.HTTPSConnection(host, timeout=45, context=ssl.create_default_context())
@@ -36,10 +36,10 @@ jobs:
               origin.request('GET', url.path + '?' + url.query)
               result = origin.getresponse()
               if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
-              data = result.read(6698058)
+              data = result.read(6698116)
           finally:
               origin.close()
-          if len(data) != 6698057 or hashlib.sha256(data).hexdigest() != '77a6ff8209749d780c44d79360886957253f76ec8f18fd507e5c460c04e605db':
+          if len(data) != 6698115 or hashlib.sha256(data).hexdigest() != 'dff9c187f3dd06f6ec8f3ad73064b825252245e64621fa80dff7087327dd1654':
               raise SystemExit('Build input checksum mismatch')
           with zipfile.ZipFile(io.BytesIO(data)) as src:
               assert len(src.namelist()) == len(set(src.namelist()))
@@ -91,7 +91,7 @@ jobs:
           security find-identity -v -p codesigning "$signing_dir/signing.keychain-db" > "$signing_dir/identities.txt"
           node ../release/prepare-profile.mjs "$signing_dir"
           bash ../release/install-profile.sh
-      - name: Archive, export and verify signed build 169.1.1
+      - name: Archive, export and verify signed build 169.1.2
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
