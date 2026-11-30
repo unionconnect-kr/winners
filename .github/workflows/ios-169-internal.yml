@@ -1,0 +1,126 @@
+name: MANEE iOS 1.69 internal TestFlight
+on:
+  push:
+    branches: [codex/ios-169-testflight-20261130]
+    paths: [.github/workflows/ios-169-internal.yml]
+permissions:
+  contents: read
+concurrency:
+  group: manee-ios-169-testflight
+  cancel-in-progress: false
+jobs:
+  testflight:
+    if: github.repository == 'unionconnect-kr/winners' && github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-169-testflight-20261130' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-169-internal.yml@refs/heads/codex/ios-169-testflight-20261130'
+    runs-on: macos-15-intel
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Load the verified source from the unpublished company draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: manee-ios-169-internal-private-input-20261130
+          INPUT_NAME: MANEE-iOS-1.69-169.1.1-internal.zip
+          INPUT_SIZE: '6698057'
+          INPUT_HASH: '77a6ff8209749d780c44d79360886957253f76ec8f18fd507e5c460c04e605db'
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 "$RUNNER_TEMP/manee-candidate"
+          cd "$RUNNER_TEMP/manee-candidate"
+          gh api --hostname github.com repos/unionconnect-kr/winners/releases?per_page=100 > releases.json
+          asset_id=$(jq -er '[.[] | select(.draft == true and .tag_name == env.RELEASE_TAG)] |
+            if length == 1 then .[0] else error("Expected one private input draft") end |
+            [.assets[] | select(.state == "uploaded" and .name == env.INPUT_NAME and .size == (env.INPUT_SIZE | tonumber) and .digest == ("sha256:" + env.INPUT_HASH))] |
+            if length == 1 then .[0].id | numbers else error("Expected the pinned input") end' releases.json)
+          [[ "$asset_id" =~ ^[0-9]+$ ]]
+          gh api --hostname github.com -H 'Accept: application/octet-stream' "repos/unionconnect-kr/winners/releases/assets/$asset_id" > input.zip
+          python3 - <<'PY'
+          import hashlib, os, pathlib, zipfile, stat
+          path=pathlib.Path("input.zip")
+          assert path.stat().st_size==int(os.environ["INPUT_SIZE"])
+          assert hashlib.sha256(path.read_bytes()).hexdigest()==os.environ["INPUT_HASH"]
+          with zipfile.ZipFile(path) as src:
+              assert len(src.namelist())==len(set(src.namelist()))
+              for item in src.infolist():
+                  p=pathlib.PurePosixPath(item.filename)
+                  assert not p.is_absolute() and '..' not in p.parts and p.parts[0] in ('mobile','icons','release')
+                  assert not stat.S_ISLNK(item.external_attr >> 16)
+              src.extractall()
+          path.unlink()
+          PY
+          rm releases.json
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Validate the prepared iPhone app and select Xcode
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/manee-candidate/mobile"
+          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          xcodebuild -version
+          npm ci --ignore-scripts --no-audit --no-fund > "$RUNNER_TEMP/manee-ci.log" 2>&1
+          node scripts/verify-ios169.mjs > "$RUNNER_TEMP/manee-verification.log" 2>&1
+      - name: Check the destination app and build number in App Store Connect
+        id: registration
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: node "$RUNNER_TEMP/manee-candidate/release/existing.mjs"
+      - name: Load the distribution certificate
+        if: steps.registration.outputs.exists == 'false'
+        env:
+          IOS_DISTRIBUTION_P12_BASE64: ${{ secrets.IOS_DISTRIBUTION_P12_BASE64 }}
+          IOS_DISTRIBUTION_P12_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_P12_PASSWORD }}
+          IOS_PROVISION_PROFILE_BASE64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/manee-candidate/release/decode-profile.sh"
+          P12_PASSWORD="$IOS_DISTRIBUTION_P12_PASSWORD" bash "$RUNNER_TEMP/manee-candidate/release/import-certificate.sh"
+      - name: Verify and install the existing MANEE distribution profile
+        if: steps.registration.outputs.exists == 'false'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/manee-candidate/mobile"
+          signing_dir="$RUNNER_TEMP/manee-signing"
+          security find-identity -v -p codesigning "$signing_dir/signing.keychain-db" > "$signing_dir/identities.txt"
+          node ../release/prepare-profile.mjs "$signing_dir"
+          bash ../release/install-profile.sh
+      - name: Archive, export and verify signed build 169.1.1
+        if: steps.registration.outputs.exists == 'false'
+        run: |
+          cd "$RUNNER_TEMP/manee-candidate/mobile"
+          bash ../release/build.sh
+      - name: Upload the signed iPhone build to Apple
+        if: steps.registration.outputs.exists == 'false'
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          MANEE_UPLOAD_TESTFLIGHT: 'true'
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          ipas=("$RUNNER_TEMP/manee-ipa/"*.ipa)
+          test "${#ipas[@]}" -eq 1
+          node "$RUNNER_TEMP/manee-candidate/release/upload-testflight.mjs" "${ipas[0]}"
+      - name: Confirm Apple processing and availability to the existing internal QA group
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          MANEE_INTERNAL_BUILD: ios-169-internal
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/manee-candidate/release/connect-testflight.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Remove temporary signing files
+        if: always()
+        run: |
+          if test -f "$RUNNER_TEMP/manee-candidate/release/cleanup.sh"; then bash "$RUNNER_TEMP/manee-candidate/release/cleanup.sh"; fi
+          rm -rf -- "$RUNNER_TEMP/manee-candidate" "$RUNNER_TEMP/manee-derived" "$RUNNER_TEMP/manee.xcarchive" "$RUNNER_TEMP/manee-ipa"
