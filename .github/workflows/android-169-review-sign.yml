@@ -1,0 +1,115 @@
+name: Sign MANEE 1.69 production review bundle
+
+on:
+  push:
+    branches: [codex/android-review-sign-169-20261130]
+    paths: [.github/workflows/android-169-review-sign.yml]
+
+permissions: {}
+concurrency: manee-android-review-169-signing
+
+jobs:
+  sign:
+    if: github.repository == 'unionconnect-kr/winners' && github.event_name == 'push' && github.ref == 'refs/heads/codex/android-review-sign-169-20261130' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/android-169-review-sign.yml@refs/heads/codex/android-review-sign-169-20261130'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: android-play-internal
+    permissions:
+      contents: write
+    env:
+      INPUT_HASH: 2e9edaeb90ba099f931ea27ec266b226723b814c62b831c408736be2435c411d
+      INPUT_SIZE: "7181978"
+      INPUT_NAME: MANEE-1.69-code70-input.aab
+      OUTPUT_NAME: MANEE-1.69-code70-upload-signed.aab
+      RELEASE_TAG: manee-169-code70-review-private-draft
+      UPLOAD_CERT: 5a6453520eff849365705342f563d6d55902a0047a6900cc70b977603cea9040
+    steps:
+      - name: Verify the fixed input from the private release draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir "$RUNNER_TEMP/checkout-input"
+          cd "$RUNNER_TEMP/checkout-input"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > drafts.json
+          jq -e '[.[] | select(.draft == true and .tag_name == env.RELEASE_TAG)]
+            | if length == 1 then .[0] else error("Expected exactly one review draft") end' drafts.json > draft.json
+          RELEASE_ID="$(jq -er '.id | numbers | tostring' draft.json)"
+          ASSET_ID="$(jq -er '[.assets[] | select(.name == env.INPUT_NAME and .state == "uploaded"
+            and .size == (env.INPUT_SIZE | tonumber) and .digest == ("sha256:" + env.INPUT_HASH))]
+            | if length == 1 then .[0].id | numbers | tostring else error("Expected one fixed input") end' draft.json)"
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ && "$ASSET_ID" =~ ^[0-9]+$ ]]
+          export RELEASE_ID ASSET_ID
+          printf 'RELEASE_ID=%s\nASSET_ID=%s\n' "$RELEASE_ID" "$ASSET_ID" >> "$GITHUB_ENV"
+          jq -e '.draft and .tag_name == env.RELEASE_TAG and (.id | tostring) == env.RELEASE_ID
+            and any(.assets[]; (.id | tostring) == env.ASSET_ID and .name == env.INPUT_NAME
+              and .state == "uploaded" and .size == (env.INPUT_SIZE | tonumber))
+            and all(.assets[]; .name != env.OUTPUT_NAME)' draft.json > /dev/null
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$ASSET_ID" > input.aab
+          test "$(stat -c %s input.aab)" = "$INPUT_SIZE"
+          printf '%s  input.aab\n' "$INPUT_HASH" | sha256sum --check --status
+
+      - name: Sign using the company upload certificate
+        env:
+          MANEE_ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.MANEE_ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+          MANEE_ANDROID_UPLOAD_STORE_PASSWORD: ${{ secrets.MANEE_ANDROID_UPLOAD_STORE_PASSWORD }}
+          MANEE_ANDROID_UPLOAD_KEY_ALIAS: ${{ secrets.MANEE_ANDROID_UPLOAD_KEY_ALIAS }}
+          MANEE_ANDROID_UPLOAD_KEY_PASSWORD: ${{ secrets.MANEE_ANDROID_UPLOAD_KEY_PASSWORD }}
+          MANEE_ANDROID_UPLOAD_CERT_SHA256: ${{ vars.MANEE_ANDROID_UPLOAD_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP/checkout-input"
+          trap 'rm -f upload.jks' EXIT
+          expected="$(printf %s "$MANEE_ANDROID_UPLOAD_CERT_SHA256" | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
+          test "$expected" = "$UPLOAD_CERT"
+          printf %s "$MANEE_ANDROID_UPLOAD_KEYSTORE_BASE64" | base64 --decode > upload.jks
+          jarsigner -J-Duser.language=en -J-Duser.country=US -keystore upload.jks \
+            -storepass:env MANEE_ANDROID_UPLOAD_STORE_PASSWORD -keypass:env MANEE_ANDROID_UPLOAD_KEY_PASSWORD \
+            -digestalg SHA-256 -sigalg SHA256withRSA -signedjar "$OUTPUT_NAME" input.aab "$MANEE_ANDROID_UPLOAD_KEY_ALIAS"
+          jarsigner -J-Duser.language=en -J-Duser.country=US -verify "$OUTPUT_NAME" > checked.txt
+          grep -q '^jar verified\.' checked.txt
+          if grep -qi 'unsigned entries' checked.txt; then exit 1; fi
+          actual="$(keytool -J-Duser.language=en -J-Duser.country=US -printcert -jarfile "$OUTPUT_NAME" |
+            awk '/SHA256:/{print $2}' | tr -d '[:space:]:' | tr 'A-F' 'a-f')"
+          test "$actual" = "$UPLOAD_CERT"
+          python3 - <<'PY'
+          import os
+          import re
+          from zipfile import ZipFile
+          signature = re.compile(r"META-INF/(MANIFEST\.MF|[A-Za-z0-9_-]+\.(SF|EC|RSA|DSA))", re.I)
+          with ZipFile("input.aab") as unsigned, ZipFile(os.environ["OUTPUT_NAME"]) as signed:
+              original = {n for n in unsigned.namelist() if not n.endswith("/")}
+              assert all(not signature.fullmatch(n) for n in original)
+              retained = {n for n in signed.namelist() if not n.endswith("/") and not signature.fullmatch(n)}
+              assert original == retained and all(unsigned.read(n) == signed.read(n) for n in original)
+          PY
+
+      - name: Return the signed bundle to the same private draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/checkout-input"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" > draft-before-upload.json
+          jq -e '.draft and .tag_name == env.RELEASE_TAG and (.id | tostring) == env.RELEASE_ID
+            and any(.assets[]; (.id | tostring) == env.ASSET_ID and .name == env.INPUT_NAME)
+            and all(.assets[]; .name != env.OUTPUT_NAME)' draft-before-upload.json > /dev/null
+          hash="$(sha256sum "$OUTPUT_NAME" | cut -d' ' -f1)"
+          size="$(stat -c %s "$OUTPUT_NAME")"
+          curl --fail --silent --show-error --proto '=https' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Content-Type: application/octet-stream' \
+            --data-binary "@$OUTPUT_NAME" \
+            "https://uploads.github.com/repos/unionconnect-kr/winners/releases/$RELEASE_ID/assets?name=$OUTPUT_NAME" > uploaded.json
+          jq -e --arg hash "sha256:$hash" --argjson size "$size" \
+            '.state == "uploaded" and .name == env.OUTPUT_NAME and .digest == $hash and .size == $size' uploaded.json > /dev/null
+          echo "Verified the signed bundle in the private release draft."
+
+      - name: Remove temporary signing files
+        if: always()
+        shell: bash
+        run: rm -rf -- "$RUNNER_TEMP/checkout-input"
