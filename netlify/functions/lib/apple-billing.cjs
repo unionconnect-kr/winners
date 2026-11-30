@@ -1,5 +1,5 @@
 'use strict';
-const {SignedDataVerifier,AppStoreServerAPIClient,Environment}=require('@apple/app-store-server-library');
+const {SignedDataVerifier,AppStoreServerAPIClient,IntroductoryOfferEligibilitySignatureCreator,Environment}=require('@apple/app-store-server-library');
 const root=require('./apple-root.cjs');
 const {transactionRecord}=require('./hq-apple-ledger.cjs');
 const {appleSigningKey}=require('./apple-signing-key.cjs');
@@ -18,6 +18,21 @@ function apple(env=process.env,selectedEnvironment=env.APPLE_IAP_ENVIRONMENT){
  const environment=selectedEnvironment=== 'Production'?Environment.PRODUCTION:Environment.SANDBOX;
  return {environment,verifier:new SignedDataVerifier([root],true,environment,BUNDLE,6820833544),
   client:new AppStoreServerAPIClient(signingPem(env),env.APPLE_IAP_KEY_ID,env.APPLE_IAP_ISSUER_ID,BUNDLE,environment)};
+}
+// The store signs the app transaction even before a first subscription purchase.
+async function regularOfferSignature(signed,productId,sandboxOnly=false,env=process.env,purchaseHistory=false) {
+ if(productId!==PRODUCT||typeof signed!=='string'||signed.length<1||signed.length>50000)throw Error('invalid_request');
+ let proof;
+ for(const environment of sandboxOnly?['Sandbox']:['Production','Sandbox']){
+  const api=apple(env,environment);
+  try { proof=purchaseHistory ? await api.verifier.verifyAndDecodeTransaction(signed) : await api.verifier.verifyAndDecodeAppTransaction(signed); break; }
+  catch { /* TestFlight uses the sandbox signature and environment. */ }
+ }
+ const transactionId=purchaseHistory?proof?.transactionId:proof?.appTransactionId;
+ if(proof?.bundleId!==BUNDLE||!/^\d{1,30}$/.test(transactionId||''))throw Error('purchase_mismatch');
+ if(purchaseHistory&&!PRODUCTS.has(proof.productId))throw Error('purchase_mismatch');
+ const signer=new IntroductoryOfferEligibilitySignatureCreator(signingPem(env),env.APPLE_IAP_KEY_ID,env.APPLE_IAP_ISSUER_ID,BUNDLE);
+ return signer.createSignature(productId,false,transactionId);
 }
 function validateTransaction(t,environment,token,productId=PRODUCT){
  if(!PRODUCTS.has(productId)||t.bundleId!==BUNDLE||t.productId!==productId||t.environment!==environment||t.type!=='Auto-Renewable Subscription'
@@ -71,4 +86,4 @@ function entitlement(record,now=Date.now()){
   testActive:record.environment==='Sandbox'&&[1,4].includes(record.status)&&!record.revoked&&Date.parse(record.expiresAt)>now,
   environment:record.environment,expiresAt:record.expiresAt,status:record.status};
 }
-module.exports={PRODUCTS,configured,signingReady,apple,validateTransaction,currentRecord,verifyPurchase,entitlement};
+module.exports={PRODUCTS,configured,signingReady,apple,regularOfferSignature,validateTransaction,currentRecord,verifyPurchase,entitlement};
