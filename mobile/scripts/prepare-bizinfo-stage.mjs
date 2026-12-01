@@ -9,3 +9,5 @@ once('</body>','<script src="bizinfo-stage.js"></script></body>');
 once('</head>','<link rel="stylesheet" href="bizinfo-stage.css"></head>');
 writeFileSync('www/index.html',html);
 for(const ext of ['js','css'])copyFileSync('src/bizinfo-stage.'+ext,'www/bizinfo-stage.'+ext);
+
+await import('./prepare-member-notices.mjs');

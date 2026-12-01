@@ -1,3 +1,4 @@
+import { androidFirebaseProject } from './android-firebase-config.mjs';
 import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync,appendFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -18,13 +19,14 @@ const info = JSON.parse(readFileSync(resolve(out,'build-info.json'),'utf8'));
 let html = installStaffInvitation(installDeferredOwnerSignup(readFileSync(resolve(out,'index.html'),'utf8')));
 html = installSignupRoleConfirmation(html);
 if (qa) {
+  const pushProject=androidFirebaseProject(resolve(mobile,'android/app/google-services.json'),'staging');
   const origin = 'https://staging-services-disabled.invalid';
   html = html.replaceAll(info.servicesOrigin+'/.netlify/functions/',origin+'/.netlify/functions/');
   if (html.includes(info.servicesOrigin+'/.netlify/functions/') || html.includes('https://' + info.projectRef + '.supabase.co')) throw Error('Production endpoint in QA assets');
   await build({entryPoints:[resolve(mobile,'src/native-android-launch.js')],bundle:true,format:'iife',target:'chrome100',minify:true,
-    define:{ANDROID_PRODUCTION:'false',ANDROID_PAID_BILLING:'false',ANDROID_FIREBASE_PROJECT:'null',
+    define:{ANDROID_PRODUCTION:'false',ANDROID_PAID_BILLING:'false',ANDROID_FIREBASE_PROJECT:JSON.stringify(pushProject),
       NATIVE_SERVICES_ORIGIN:JSON.stringify(origin),NATIVE_PUBLIC_ORIGIN:JSON.stringify(info.servicesOrigin)},outfile:resolve(out,'native.js')});
-  Object.assign(info,{servicesOrigin:origin,androidPushProjectId:null,pushEnabled:false,releasePurpose:'staging'});
+  Object.assign(info,{servicesOrigin:origin,androidPushProjectId:pushProject,pushEnabled:!!pushProject,releasePurpose:'staging'});
 }
 writeFileSync(resolve(out,'index.html'),html);
 appendFileSync(resolve(out,'android-ui.css'),'\n'+readFileSync(resolve(mobile,'src/android-entry-dialog.css'),'utf8'));

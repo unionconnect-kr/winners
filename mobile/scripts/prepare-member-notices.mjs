@@ -1,0 +1,44 @@
+import {readFileSync,writeFileSync,copyFileSync,existsSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+const mobile=fileURLToPath(new URL('..',import.meta.url));
+const web=resolve(mobile,'www');
+const config=readFileSync(resolve(web,'app-config.js'),'utf8');
+if(!config.includes('"environment":"staging"')||!config.includes('obpkzecgswnfuyhwvncd'))throw Error('Member notices require staging.');
+function once(html,from,to){if(html.split(from).length!==2)throw Error('Member notices build anchor: '+from);return html.replace(from,()=>to);}
+let page=readFileSync(resolve(web,'index.html'),'utf8');
+// Keep a real test user's push taps in the signed-in app after a cold start.
+if(page.includes("sessionStorage.getItem('manee-qa-stage')")){
+ page=once(page,"sessionStorage.setItem('manee-qa-stage','1')","localStorage.setItem('manee-qa-stage','1')");
+ page=once(page,"sessionStorage.getItem('manee-qa-stage')","localStorage.getItem('manee-qa-stage')");
+}
+page=once(page,'  function render(){',`  window.maneeMemberContext = {
+    user:()=>state.authProfile?.user_id || null,
+    ready:()=>state.splashDone && !state.loading && !!state.authProfile?.user_id,
+    home:()=>state.role==='storeOwner'?state.section==='dashboard'&&!state.showAddStoreForm&&!state.showOwnerSalesForm:(state.role==='staff'&&state.staffView==='home')||(state.role==='landing'&&state.landingMode==='auth-account'),
+    rpc:async(action,data={})=>{const {data:result,error}=await db.rpc('staging_member_notices',{p_action:action,p_data:data});if(error)throw Error('회원 공지를 확인하지 못했어요. 다시 시도해 주세요.');return result;}
+  };
+  function render(){
+    queueMicrotask(()=>window.ManeeMemberNotices?.refresh());`);
+page=once(page,"+'<div class=\"s4-card\"><h3>매니 본사 공지</h3>'+","+'<div class=\"s4-card\"><h3>매니 본사 공지</h3><manee-member-inbox></manee-member-inbox>'+");
+page=once(page,"function renderAnnouncementsList(person){\n    let html = ","function renderAnnouncementsList(person){\n    let html = '<h3>매니 본사 공지</h3><manee-member-inbox></manee-member-inbox>'+");
+page=once(page,"return html+renderStaffAuthAccount()+'</div>'","return html+renderStaffAuthAccount()+'<details><summary>매니 본사 공지</summary><manee-member-inbox></manee-member-inbox></details></div>'");
+page=once(page,'</head>','<link rel="stylesheet" href="member-notices.css"></head>');
+page=once(page,'</body>','<script src="member-notices.js"></script></body>');
+writeFileSync(resolve(web,'index.html'),page);
+const board=resolve(web,'bizinfo-stage.js');
+if(existsSync(board)){let js=readFileSync(board,'utf8');js=once(js,'  function openBoard(data,first) {',`  window.maneeShowLinkedNotice=async id=>{
+    const data=await feed();const item=data.items.find(row=>row.id===id);
+    if(!item)throw Error('현재 게시 중인 공고를 찾을 수 없어요.');
+    openBoard(data,item);
+  };
+  function openBoard(data,first) {`);writeFileSync(board,js);}
+for(const ext of ['js','css'])copyFileSync(resolve(mobile,'src','member-notices.'+ext),resolve(web,'member-notices.'+ext));
+
+const preview=resolve(web,'preview/app.js');
+if(existsSync(preview)){
+ const demo=readFileSync(preview,'utf8');
+ const anchor="return pageHead('알림함')+";
+ const entry=`return pageHead('알림함')+'<a class="sub-button" href="../index.html?stage=1">테스트 계정으로 회원 공지 확인</a>'+`;
+ writeFileSync(preview,once(demo,anchor,entry));
+}
