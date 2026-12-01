@@ -1,0 +1,173 @@
+name: MANEE iOS 1.75 App Review
+on:
+  push:
+    branches: [codex/stores-175-review-20261202]
+    paths: [.github/workflows/ios-175-submit-review.yml]
+permissions: {}
+concurrency:
+  group: manee-ios-175-app-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.workflow_sha == github.sha && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.repository == 'unionconnect-kr/winners' && github.ref == 'refs/heads/codex/stores-175-review-20261202' && github.event_name == 'push' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-175-submit-review.yml@refs/heads/codex/stores-175-review-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Submit the verified iPhone update for immediate release after approval
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          import {sign} from 'node:crypto';
+          const app='6820833544', bundle='kr.co.manee.app', marketing='1.75', buildNumber='175.1.3';
+          const ref=(type,id)=>({type,id});
+          const rel=(type,id)=>({data:ref(type,id)});
+          const esc=encodeURIComponent;
+          const appScope='/v1/apps/'+app;
+          const attrs=x=>x?.attributes||{};
+          const rows=x=>x?.data||[];
+          function ok(condition,code){if(!condition)throw Error(code);}
+          function id(x){ok(typeof x==='string'&&/^[a-z0-9-]+$/i.test(x),'RESOURCE_ID');return x;}
+          function token(){
+           const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+           const now=Math.floor(Date.now()/1000);
+           const payload=enc({alg:'ES256',kid:process.env.ASC_KEY_ID.trim(),typ:'JWT'})+'.'+enc({iss:process.env.ASC_ISSUER_ID.trim(),iat:now-3,exp:now+120,aud:'appstoreconnect-v1'});
+           return payload+'.'+sign('sha256',Buffer.from(payload),{key:process.env.ASC_PRIVATE_KEY.trim(),dsaEncoding:'ieee-p1363'}).toString('base64url');
+          }
+          async function api(path,method='GET',payload,optional=false){
+           ok(path.startsWith('/v1/')&&!path.includes('://'),'API_PATH');
+           const op=method+' '+path.split('?')[0];
+           const resp=await fetch('https://api.appstoreconnect.apple.com'+path,{method,redirect:'error',signal:AbortSignal.timeout(35000),headers:{Authorization:'Bearer '+token(),Accept:'application/json',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+           if(resp.status===204)return {data:null};
+           const res=await resp.json().catch(()=>({}));
+           if(optional&&resp.status===404)return {data:null};
+           if(!resp.ok){
+             const errors=(res.errors||[]).map(e=>({code:String(e.code||'').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,110),field:String(e.source?.pointer||e.source?.parameter||'').replace(/[^a-zA-Z0-9_./-]/g,'').slice(0,110)}));
+             throw Error('APPLE '+op+' '+resp.status+' '+JSON.stringify(errors));
+           }
+           return res;
+          }
+          function summary(value){const line=JSON.stringify(value);console.log(line);appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');}
+          function state(v){return v?.attributes?.appStoreState||v?.attributes?.appVersionState;}
+          const appInfo=(await api(appScope+'?fields[apps]=bundleId,primaryLocale')).data;
+          ok(appInfo?.id===app&&attrs(appInfo).bundleId===bundle,'APP_MATCH');
+          let builds=[];
+          for(let attempt=0;attempt<60;attempt++){
+            builds=rows(await api('/v1/builds?filter[app]='+app+'&filter[version]='+buildNumber+'&limit=10'));
+            if(builds.length>1 || (builds[0]&&attrs(builds[0]).processingState!=='PROCESSING'))break;
+            if(attempt<59)await new Promise(resolve=>setTimeout(resolve,25000));
+          }
+          ok(builds.length===1&&attrs(builds[0]).version===buildNumber&&attrs(builds[0]).processingState==='VALID'&&attrs(builds[0]).usesNonExemptEncryption===false&&!attrs(builds[0]).expired,'BUILD_MATCH');
+          const build=builds[0], pre=(await api('/v1/builds/'+id(build.id)+'/preReleaseVersion')).data;
+          ok(attrs(pre).version===marketing&&attrs(pre).platform==='IOS','BUILD_PRE_VERSION');
+          const betaGroup='b5982888-0280-4513-8f78-74ca63dcd342';
+          const groups=rows(await api(appScope+'/betaGroups?limit=100'));
+          const qa=groups.find(g=>g.id===betaGroup&&attrs(g).isInternalGroup===true&&attrs(g).name==='MANEE 내부 QA');
+          ok(qa,'EXISTING_INTERNAL_QA_GROUP');
+          const betaBuilds='/v1/betaGroups/'+betaGroup+'/relationships/builds';
+          const assigned=async()=>rows(await api(betaBuilds+'?limit=200')).some(b=>b.id===build.id&&b.type==='builds');
+          if(!await assigned())await api(betaBuilds,'POST',{data:[ref('builds',build.id)]});
+          ok(await assigned(),'INTERNAL_QA_BUILD_ASSIGNED');
+          const versions=rows(await api(appScope+'/appStoreVersions?filter[platform]=IOS&limit=100'));
+          let target=versions.find(v=>attrs(v).versionString===marketing&&attrs(v).platform==='IOS');
+          const activeSubs=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+          ok(attrs(build).buildAudienceType==='APP_STORE_ELIGIBLE','APP_STORE_ELIGIBILITY');
+          const previous=versions.find(v=>v.id==='b7abb3a9-a063-4457-ac55-43d13f8eab7b'&&attrs(v).versionString==='1.69'&&state(v)==='READY_FOR_SALE');
+          ok(previous,'PREVIOUS_REVIEWED_VERSION');
+          const statusSet=new Set(['WAITING_FOR_REVIEW','IN_REVIEW','PENDING_DEVELOPER_RELEASE','PENDING_APPLE_RELEASE','PROCESSING_FOR_APP_STORE','PROCESSING_FOR_DISTRIBUTION','READY_FOR_DISTRIBUTION','READY_FOR_SALE']);
+          if(!target){
+           ok(activeSubs.length===0,'OTHER_SUBMISSION_EXISTS');
+           const versionAttrs={versionString:marketing,platform:'IOS',releaseType:'MANUAL'};
+           if(attrs(previous).copyright)versionAttrs.copyright=attrs(previous).copyright;
+           target=(await api('/v1/appStoreVersions','POST',{data:{type:'appStoreVersions',attributes:versionAttrs,relationships:{app:rel('apps',app),build:rel('builds',build.id)}}})).data;
+          }
+          ok(target?.type==='appStoreVersions'&&attrs(target).versionString===marketing&&attrs(target).platform==='IOS','SUBMISSION_VERSION');
+          const vId=id(target.id),vUrl='/v1/appStoreVersions/'+vId;
+          const currentVersion=async()=>(await api(vUrl)).data;
+          const currentBuild=async()=>(await api(vUrl+'/build','GET',undefined,true)).data;
+          const phaseInfo=async()=>(await api(vUrl+'/appStoreVersionPhasedRelease','GET',undefined,true)).data;
+          const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+          const editable=['PREPARE_FOR_SUBMISSION','DEVELOPER_REJECTED','REJECTED','METADATA_REJECTED'];
+          const old=v=>'/v1/appStoreVersions/'+id(v.id);
+          const ko="매니저가 매출보고 캘린더에서 달을 바꿔 지난달 보고를 작성하거나 수정할 수 있습니다. 사장님 홈의 월 누적 매출과 비용 조회 오류를 수정했습니다. 지출 화면에서 거래처·지출처 관리와 엑셀 저장 버튼을 내역 보기 기준과 구분했습니다. 매출보고에 추가한 사진을 저장 전에 확인하거나 뺄 수 있습니다.";
+          const en="Managers can now change months in the sales calendar to create or edit a previous month’s daily report. We fixed monthly sales and cost totals on the owner dashboard. The expense screen groups vendor management and Excel export separately from the controls for viewing entries by vendor or date. You can also review or remove photos before saving a sales report.";
+          const notesByLocale=l=>l==='ko'||l==='ko-KR'?ko:/^en(-|$)/.test(l)?en:null;
+          const noteTitle='MANEE 1.75 (175.1.3) - iPhone App Review';
+          const notes=noteTitle+'\n'+"This update fixes manager access when navigating across months. From a manager account with sales-write permission, open the sales-report calendar, switch to a previous month, and select a day to create or edit its report. Read-only staff cannot submit reports. Owners can also review monthly sales and expenses from Home. The existing review account and contact details are provided in the fields below.";
+          const must=['contactEmail','contactFirstName','contactLastName','contactPhone','demoAccountName','demoAccountPassword'];
+          const filled=x=>typeof x==='string'&&x.trim().length>0;
+          if(editable.includes(state(target))){
+           if(attrs(target).releaseType!=='MANUAL')await api(vUrl,'PATCH',{data:{...ref('appStoreVersions',vId),attributes:{releaseType:'MANUAL'}}});
+           const existing=await currentBuild();
+           ok(!existing||existing.id===build.id,'DIFFERENT_SELECTED_BUILD');
+           if(!existing)await api(vUrl+'/relationships/build','PATCH',{data:ref('builds',build.id)});
+           let locales=rows(await api(vUrl+'/appStoreVersionLocalizations?limit=50'));
+           ok(locales.some(l=>attrs(l).locale===attrs(appInfo).primaryLocale),'PRIMARY_LOCALE_MISSING');
+           for(const loc of locales){
+             const label=attrs(loc).locale;
+             const text=notesByLocale(label);
+             if(!text){ok(filled(attrs(loc).whatsNew),'UNEXPECTED_LOCALE_REQUIRES_NOTES');continue;}
+             if(attrs(loc).whatsNew!==text)await api('/v1/appStoreVersionLocalizations/'+id(loc.id),'PATCH',{data:{...ref('appStoreVersionLocalizations',loc.id),attributes:{whatsNew:text}}});
+           }
+           const review=(await api(vUrl+'/appStoreReviewDetail','GET',undefined,true)).data;
+           const prior=(await api(old(previous)+'/appStoreReviewDetail','GET',undefined,true)).data;
+           const a=attrs(review), priorA=attrs(prior);
+           const details={demoAccountRequired:true};
+           for(const field of must){
+             const value=filled(a[field])?a[field]:priorA[field];
+             ok(filled(value),'EXISTING_APP_REVIEW_DETAIL_MISSING_'+field);
+             details[field]=value;
+           }
+           if(filled(a.demoAccountName)&&filled(priorA.demoAccountName)&&!filled(a.demoAccountPassword))ok(a.demoAccountName===priorA.demoAccountName,'DEMO_ACCOUNT_PAIR_MISMATCH');
+           const previousNotes=String(a.notes||priorA.notes||'').trim();
+           if(previousNotes.startsWith(noteTitle))details.notes=previousNotes;
+           else {
+             const combined=notes+(previousNotes?'\n\nPreviously supplied reviewer instructions\n'+previousNotes:'');
+             details.notes=combined.length<=4000?combined:notes;
+           }
+           if(review){
+             const changes=Object.fromEntries(Object.entries(details).filter(([k,val])=>val!==a[k]));
+             if(Object.keys(changes).length)await api('/v1/appStoreReviewDetails/'+id(review.id),'PATCH',{data:{...ref('appStoreReviewDetails',review.id),attributes:changes}});
+           }else{
+             await api('/v1/appStoreReviewDetails','POST',{data:{type:'appStoreReviewDetails',attributes:details,relationships:{appStoreVersion:rel('appStoreVersions',vId)}}});
+           }
+          }
+          const [selected,checked,phase,reviewFinal,localeR]=await Promise.all([currentBuild(),currentVersion(),phaseInfo(),api(vUrl+'/appStoreReviewDetail'),api(vUrl+'/appStoreVersionLocalizations?limit=50')]);
+          ok(selected?.id===build.id&&attrs(checked).releaseType==='MANUAL','EXACT_BUILD_AND_MANUAL_RELEASE');
+          const a=attrs(reviewFinal.data);
+          ok(a.demoAccountRequired&&must.every(k=>filled(a[k]))&&String(a.notes||'').includes(noteTitle),'REVIEW_METADATA');
+          ok(rows(localeR).every(l=>filled(attrs(l).whatsNew)),'WHATS_NEW');
+          if(statusSet.has(state(checked))){
+           summary({app,marketing,build:buildNumber,state:state(checked),release:attrs(checked).releaseType,phased:!!phase,alreadySubmitted:true});
+          }else{
+           ok([...editable,'READY_FOR_REVIEW'].includes(state(checked)),'UNEXPECTED_APP_REVIEW_STATE_'+state(checked));
+           const open=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+           ok(open.length<=1&&open.every(x=>attrs(x).state==='READY_FOR_REVIEW'),'OTHER_OR_ACTIVE_REVIEW');
+           let submission=open[0];
+           if(!submission)submission=(await api('/v1/reviewSubmissions','POST',{data:{type:'reviewSubmissions',attributes:{platform:'IOS'},relationships:{app:rel('apps',app)}}})).data;
+           const subId=id(submission.id),sUrl='/v1/reviewSubmissions/'+subId;
+           const getItems=async()=>rows(await api(sUrl+'/items?include=appStoreVersion&limit=50'));
+           let items=await getItems();
+           const correct=x=>x.relationships?.appStoreVersion?.data?.id===vId;
+           ok(items.length===0||(items.length===1&&correct(items[0])),'OTHER_REVIEW_ITEMS');
+           if(!items.length){
+             await api('/v1/reviewSubmissionItems','POST',{data:{type:'reviewSubmissionItems',relationships:{reviewSubmission:rel('reviewSubmissions',subId),appStoreVersion:rel('appStoreVersions',vId)}}});
+             items=await getItems();
+           }
+           ok(items.length===1&&correct(items[0]),'EXACT_REVIEW_ITEM');
+           await api(sUrl,'PATCH',{data:{...ref('reviewSubmissions',subId),attributes:{submitted:true}}});
+           for(let attempt=0;attempt<10;attempt++){
+             const [s,v]=await Promise.all([api(sUrl),currentVersion()]);
+             if(['WAITING_FOR_REVIEW','IN_REVIEW','COMPLETE'].includes(attrs(s.data).state)&&statusSet.has(state(v))){
+               ok(attrs(v).releaseType==='MANUAL','RELEASE_CHANGED');
+               summary({app,marketing,build:buildNumber,versionId:vId,submissionId:subId,review:attrs(s.data).state,submittedAt:attrs(s.data).submittedDate,versionState:state(v),release:attrs(v).releaseType,phased:!!phase,reviewLoginAndContact:true,whatsNew:true});
+               break;
+             }
+             if(attempt===9)throw Error('APPLE_SUBMISSION_TRANSITION_PENDING');
+             await delay(5000);
+           }
+          }
+          NODE
