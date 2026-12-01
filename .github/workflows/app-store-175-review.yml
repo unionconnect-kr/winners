@@ -1,0 +1,72 @@
+name: MANEE iOS 1.75 App Review
+on:
+  push:
+    branches: [codex/stores-175-review-20261202]
+    paths: [.github/workflows/app-store-175-review.yml]
+permissions: {}
+concurrency:
+  group: manee-ios-175-app-review
+  cancel-in-progress: false
+jobs:
+  review:
+    if: github.workflow_sha == github.sha && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.repository == 'unionconnect-kr/winners' && github.ref == 'refs/heads/codex/stores-175-review-20261202' && github.event_name == 'push' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/app-store-175-review.yml@refs/heads/codex/stores-175-review-20261202'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Check the App Store record for the verified iPhone build
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {appendFileSync} from 'node:fs';
+          import {sign} from 'node:crypto';
+          const app='6820833544', bundle='kr.co.manee.app', marketing='1.75', buildNumber='175.1.2';
+          const ref=(type,id)=>({type,id});
+          const rel=(type,id)=>({data:ref(type,id)});
+          const esc=encodeURIComponent;
+          const appScope='/v1/apps/'+app;
+          const attrs=x=>x?.attributes||{};
+          const rows=x=>x?.data||[];
+          function ok(condition,code){if(!condition)throw Error(code);}
+          function id(x){ok(typeof x==='string'&&/^[a-z0-9-]+$/i.test(x),'RESOURCE_ID');return x;}
+          function token(){
+           const enc=v=>Buffer.from(JSON.stringify(v)).toString('base64url');
+           const now=Math.floor(Date.now()/1000);
+           const payload=enc({alg:'ES256',kid:process.env.ASC_KEY_ID.trim(),typ:'JWT'})+'.'+enc({iss:process.env.ASC_ISSUER_ID.trim(),iat:now-3,exp:now+120,aud:'appstoreconnect-v1'});
+           return payload+'.'+sign('sha256',Buffer.from(payload),{key:process.env.ASC_PRIVATE_KEY.trim(),dsaEncoding:'ieee-p1363'}).toString('base64url');
+          }
+          async function api(path,method='GET',payload,optional=false){
+           ok(path.startsWith('/v1/')&&!path.includes('://'),'API_PATH');
+           const op=method+' '+path.split('?')[0];
+           const resp=await fetch('https://api.appstoreconnect.apple.com'+path,{method,redirect:'error',signal:AbortSignal.timeout(35000),headers:{Authorization:'Bearer '+token(),Accept:'application/json',...(payload?{'Content-Type':'application/json'}:{})},...(payload?{body:JSON.stringify(payload)}:{})});
+           if(resp.status===204)return {data:null};
+           const res=await resp.json().catch(()=>({}));
+           if(optional&&resp.status===404)return {data:null};
+           if(!resp.ok){
+             const errors=(res.errors||[]).map(e=>({code:String(e.code||'').replace(/[^a-zA-Z0-9_.-]/g,'').slice(0,110),field:String(e.source?.pointer||e.source?.parameter||'').replace(/[^a-zA-Z0-9_./-]/g,'').slice(0,110)}));
+             throw Error('APPLE '+op+' '+resp.status+' '+JSON.stringify(errors));
+           }
+           return res;
+          }
+          function summary(value){const line=JSON.stringify(value);console.log(line);appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');}
+          function state(v){return v?.attributes?.appStoreState||v?.attributes?.appVersionState;}
+          const appInfo=(await api(appScope+'?fields[apps]=bundleId,primaryLocale')).data;
+          ok(appInfo?.id===app&&attrs(appInfo).bundleId===bundle,'APP_MATCH');
+          const builds=rows(await api('/v1/builds?filter[app]='+app+'&filter[version]='+buildNumber+'&limit=10'));
+          ok(builds.length===1&&attrs(builds[0]).version===buildNumber&&attrs(builds[0]).processingState==='VALID'&&attrs(builds[0]).usesNonExemptEncryption===false&&!attrs(builds[0]).expired,'BUILD_MATCH');
+          const build=builds[0], pre=(await api('/v1/builds/'+id(build.id)+'/preReleaseVersion')).data;
+          ok(attrs(pre).version===marketing&&attrs(pre).platform==='IOS','BUILD_PRE_VERSION');
+          const versions=rows(await api(appScope+'/appStoreVersions?filter[platform]=IOS&limit=100'));
+          const target=versions.find(v=>attrs(v).versionString===marketing&&attrs(v).platform==='IOS');
+          const activeSubs=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+          const result={app,marketing,build:attrs(build).version,processing:attrs(build).processingState,audience:attrs(build).buildAudienceType||null,primaryLocale:attrs(appInfo).primaryLocale,versions:versions.slice(0,6).map(x=>({id:x.id,version:attrs(x).versionString,state:state(x),release:attrs(x).releaseType})),submissions:activeSubs.map(x=>({id:x.id,state:attrs(x).state})),selected:null};
+          if(target){
+            const url='/v1/appStoreVersions/'+id(target.id);
+            const [b,locales,review,phased]=await Promise.all([api(url+'/build','GET',undefined,true),api(url+'/appStoreVersionLocalizations?limit=50'),api(url+'/appStoreReviewDetail','GET',undefined,true),api(url+'/appStoreVersionPhasedRelease','GET',undefined,true)]);
+            const d=attrs(review.data);
+            result.selected={versionId:target.id,build:attrs(b.data).version||null,releaseType:attrs(target).releaseType,locales:rows(locales).map(x=>({locale:attrs(x).locale,whatsNewPresent:!!attrs(x).whatsNew})),reviewLoginPresent:!!(d.demoAccountName&&d.demoAccountPassword),reviewContactPresent:!!(d.contactEmail&&d.contactPhone),notesPresent:!!d.notes,phased:attrs(phased.data).phasedReleaseState||null};
+          }
+          summary(result);
+          NODE
