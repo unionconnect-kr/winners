@@ -1,0 +1,45 @@
+name: MANEE staging notice APK
+on:
+  push:
+    branches: ['qa/bizinfo-notices-20261201']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
+      - run: npm ci
+      - run: npm run build:android167 -- staging
+      - run: node scripts/prepare-bizinfo-stage.mjs
+      - run: npm run sync:android
+      - run: cd android && bash gradlew :app:assembleDebug -PmaneeQa167
+      - name: Verify signed staging APK
+        run: |
+          set -eu
+          apk=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='kr.co.manee.app.staging'"
+          unzip -p "$apk" assets/public/app-config.js | grep -q obpkzecgswnfuyhwvncd
+          unzip -p "$apk" assets/public/index.html | grep -F 'manee-notice-card' > /dev/null
+          cp "$apk" MANEE-Notices-Staging.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MANEE-Notices-Staging-APK
+          path: mobile/MANEE-Notices-Staging.apk
+          if-no-files-found: error
+          retention-days: 7
