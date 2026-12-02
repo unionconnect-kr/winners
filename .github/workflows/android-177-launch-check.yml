@@ -43,7 +43,11 @@ jobs:
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
           img='system-images;android-30;google_apis;x86_64'
           sdkmanager "$img" emulator platform-tools >/dev/null
-          echo no | avdmanager create avd -n ManeeQA -k "$img" --force >/dev/null
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/manee-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | avdmanager create avd -n ManeeQA -k "$img" --path "$ANDROID_AVD_HOME/ManeeQA.avd" --force
+          test -s "$ANDROID_AVD_HOME/ManeeQA.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/ManeeQA.avd" > "$ANDROID_AVD_HOME/ManeeQA.ini"
           export QT_QPA_PLATFORM=offscreen
           emulator -version
           emulator -list-avds
