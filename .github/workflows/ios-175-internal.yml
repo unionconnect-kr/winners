@@ -72,6 +72,22 @@ jobs:
           data=raw.replace(b'public let pluginMethods = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]',b'public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]')
           assert hashlib.sha256(data).hexdigest()=='69cbe37e207b6556b00ee71d473204ffcbf936b4f5b826a9d03f94919e08fb86'
           path.write_bytes(data)
+          path=root/'release/upload-testflight.mjs'
+          raw=path.read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='c3d38ff2ea90be4b39ca96c0098f6486f8e64a8b8264583372684ad87e20aad1'
+          data=raw
+          data=data.replace(b'MANEE_UPLOAD_STORE_BUILD',b'MANEE_UPLOAD_TESTFLIGHT')
+          data=data.replace(b'ios-175-store.yml',b'ios-175-internal.yml')
+          assert hashlib.sha256(data).hexdigest()=='28c52ca8f764eeb113d1e2ff3cc6aa8a7cfa26b04982c0ef3485f0ee22f62136'
+          path.write_bytes(data)
+          path=root/'release/install-profile.sh'
+          raw=path.read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='a08840912074069d51ed731aacd1c8b7c2d23f9d9cf84916f2de37a6e9f865b4'
+          data=raw
+          data=data.replace(b"options = {'testFlightInternalTestingOnly': True, 'method':",b"options = {'method':")
+          data=data.replace(b"'testFlightInternalTestingOnly': False",b"'testFlightInternalTestingOnly': True")
+          assert hashlib.sha256(data).hexdigest()=='d3930b85a94f7b8dfdab4cc4e34e104a535054abe45a14d816f8f84eb731344e'
+          path.write_bytes(data)
           PYFIX
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -122,6 +138,12 @@ jobs:
           security find-identity -v -p codesigning "$signing_dir/signing.keychain-db" > "$signing_dir/identities.txt"
           node ../release/prepare-profile.mjs "$signing_dir"
           bash ../release/install-profile.sh
+          python3 - <<'PY'
+          import os, pathlib, plistlib
+          options=plistlib.loads((pathlib.Path(os.environ['RUNNER_TEMP'])/'manee-signing/ExportOptions.plist').read_bytes())
+          assert options['testFlightInternalTestingOnly'] is True and options['destination']=='export'
+          print('Apple export options verified for internal TestFlight only.')
+          PY
       - name: Archive, export and verify signed internal-only build 176.1.1
         if: steps.registration.outputs.exists == 'false'
         run: |
