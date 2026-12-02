@@ -8,7 +8,7 @@ permissions:
 jobs:
   verify:
     if: github.workflow_sha == github.sha && github.repository == 'unionconnect-kr/winners' && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.ref == 'refs/heads/codex/android-176-store-review-20261202' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/android-177-launch-check.yml@refs/heads/codex/android-176-store-review-20261202'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - name: Verify both Play upload bundles and construct local test installations
@@ -36,6 +36,8 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libpulse0 libnss3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libx11-xcb1 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-xinerama0 libxcomposite1 libglu1-mesa
           sdk="$ANDROID_HOME"
           export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
@@ -43,7 +45,7 @@ jobs:
           sdkmanager "$img" emulator platform-tools >/dev/null
           echo no | avdmanager create avd -n ManeeQA -k "$img" --force >/dev/null
           export QT_QPA_PLATFORM=offscreen
-          emulator -version | head -6
+          emulator -version
           emulator -list-avds
           df -h "$RUNNER_TEMP" "$HOME"
           emulator -avd ManeeQA -accel on -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 2048 -partition-size 2048 > emulator.log 2>&1 &
