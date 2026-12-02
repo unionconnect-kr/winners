@@ -9,6 +9,10 @@ jobs:
   verify:
     if: github.workflow_sha == github.sha && github.repository == 'unionconnect-kr/winners' && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.ref == 'refs/heads/codex/android-176-store-review-20261202' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/android-177-launch-check.yml@refs/heads/codex/android-176-store-review-20261202'
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [30, 35]
     timeout-minutes: 25
     steps:
       - name: Verify both Play upload bundles and construct local test installations
@@ -41,13 +45,14 @@ jobs:
           sdk="$ANDROID_HOME"
           export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
           sudo setfacl -m "u:$(id -un):rw" /dev/kvm
-          img='system-images;android-30;google_apis;x86_64'
+          api=${{ matrix.api }}
+          img="system-images;android-$api;google_apis;x86_64"
           sdkmanager "$img" emulator platform-tools >/dev/null
           export ANDROID_AVD_HOME="$RUNNER_TEMP/manee-avds"
           mkdir -p "$ANDROID_AVD_HOME"
           echo no | avdmanager create avd -n ManeeQA -k "$img" --path "$ANDROID_AVD_HOME/ManeeQA.avd" --force
           test -s "$ANDROID_AVD_HOME/ManeeQA.avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-30\n' "$ANDROID_AVD_HOME/ManeeQA.avd" > "$ANDROID_AVD_HOME/ManeeQA.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-%s\n' "$ANDROID_AVD_HOME/ManeeQA.avd" "$api" > "$ANDROID_AVD_HOME/ManeeQA.ini"
           export QT_QPA_PLATFORM=offscreen
           emulator -version
           emulator -list-avds
@@ -66,7 +71,7 @@ jobs:
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
           cat > check.py <<'PY'
-          import subprocess,sys,time
+          import subprocess,sys,time,re
           def adb(*args):
               r=subprocess.run(['adb',*args],text=True,capture_output=True,timeout=20)
               return r.stdout if r.returncode==0 else ''
@@ -74,6 +79,15 @@ jobs:
           time.sleep(1)
           legacy=sys.argv[1]=='baseline'
           sample = ''
+          def tap(view, label):
+              from xml.etree.ElementTree import fromstring
+              if not view.strip().startswith('<'):return False
+              for node in fromstring(view).iter('node'):
+                  if node.get('text')==label:
+                      x,y,x2,y2=map(int,re.findall(r'\d+',node.get('bounds')))
+                      adb('shell','input','tap',str((x+x2)//2),str((y+y2)//2))
+                      return True
+              return False
           for _ in range(28):
               adb('shell','uiautomator','dump','--compressed','/sdcard/manee.xml')
               view=adb('shell','cat','/sdcard/manee.xml')
@@ -82,21 +96,29 @@ jobs:
                   try:
                       sample=' | '.join((x.get('text') or x.get('content-desc') or x.get('class',''))[:90] for x in ET.fromstring(view).iter('node'))[:1800]
                   except ET.ParseError: pass
+              if 'com.android.permissioncontroller' in view and ('notification' in view.lower() or '알림' in view):
+                  if any(tap(view, s) for s in ["Don’t allow","Don't allow","허용 안 함","허용하지 않음"]):continue
               if legacy and '광고 설치 측정을 허용할까요?' in view:
-                  print('81 reproduced the reported advertising dialog')
+                  assert tap(view,'허용 안 함'), 'decline option missing'
+                  print('81 reproduced the reported advertising dialog; declined')
                   break
               if not legacy:
                   assert '광고 설치 측정' not in view, 'unexpected install-measurement UI'
                   if target in view and sum(x in view for x in ['로그인 상태 유지','아이디로 로그인','카카오로 로그인'])>=2:
-                      print('82 '+sys.argv[1]+': login screen, no advertising dialog or login setting')
+                      print(sys.argv[1]+': login screen, no advertising dialog or login setting')
                       break
               time.sleep(1)
           else:
-              raise SystemExit('Expected screen missing: '+sys.argv[1]+' '+sample)
+              logs=adb('logcat','-d','-s','Capacitor/Console','chromium','AndroidRuntime:E')
+              print('WebView errors:',[(name, line) for name,line in re.findall(r'(SyntaxError|TypeError|ReferenceError|Uncaught Error)([^\\n]{0,100})',logs)][-12:])
+              print('UI:',sample[:500])
+              raise SystemExit('Expected screen missing: '+sys.argv[1])
           PY
           launch() { adb shell am force-stop kr.co.manee.app; adb shell am start -W -n kr.co.manee.app/.MainActivity; }
+          adb shell dumpsys webviewupdate | grep -E 'Current WebView package' || true
           adb install 81.apk
           launch; python check.py baseline
+          python check.py prior-login || echo "Prior public version also did not show login on this WebView"
           adb install -r 82.apk
           launch; python check.py upgrade
           adb uninstall kr.co.manee.app
