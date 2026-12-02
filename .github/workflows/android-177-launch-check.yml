@@ -1,0 +1,82 @@
+name: Verify MANEE 1.77 Android launch and upgrade
+on:
+  push:
+    branches: [codex/android-176-store-review-20261202]
+    paths: [.github/workflows/android-177-launch-check.yml]
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'unionconnect-kr/winners' && github.actor_id == '339396058'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Verify both Play upload bundles and construct local test installations
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > releases.json
+          jq -e '[.[] | select(.draft and .tag_name=="manee-176-code81-review-private-draft")] | length==1' releases.json
+          curl -fsSL --retry 2 -o tool.jar https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          echo 'a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29  tool.jar' | sha256sum -c
+          keytool -genkeypair -keystore qa.p12 -storepass android -keypass android -alias qa -dname 'CN=Ephemeral emulator QA' -keyalg RSA -validity 1 >/dev/null 2>&1
+          for spec in '81 1.76 2f940806f78232ac30a8158fdab3d6a91832e2349247e33210f7cd6629fd5597' '82 1.77 afb280c622bd0fc92dd8b7f87a28f96e3564331dc773d6f48ed742a8597a638c'; do
+            read -r code ver hash <<< "$spec"
+            name="MANEE-$ver-code$code-upload-signed.aab"
+            id=$(jq -er --arg n "$name" --arg hash "sha256:$hash" '[.[] | select(.draft and .tag_name=="manee-176-code81-review-private-draft") | .assets[] | select(.name==$n and .digest==$hash)] | if length==1 then .[0].id else error("asset mismatch") end' releases.json)
+            gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "$code.aab"
+            echo "$hash  $code.aab" | sha256sum -c
+            java -jar tool.jar build-apks --bundle="$code.aab" --output="$code.apks" --mode=universal --ks=qa.p12 --ks-key-alias=qa --ks-pass=pass:android --key-pass=pass:android
+            unzip -p "$code.apks" universal.apk > "$code.apk"
+          done
+      - name: Run clean install, repeat launch, and upgrade on Android
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          sdk="$ANDROID_HOME"
+          export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          img='system-images;android-30;google_apis;x86_64'
+          sdkmanager "$img" emulator platform-tools >/dev/null
+          echo no | avdmanager create avd -n ManeeQA -k "$img" --force >/dev/null
+          emulator -avd ManeeQA -accel on -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > emulator.log 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 180 adb wait-for-device
+          timeout 300 bash -c 'until test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1; do sleep 2; done'
+          adb shell input keyevent KEYCODE_WAKEUP
+          adb shell wm dismiss-keyguard
+          cat > check.py <<'PY'
+          import subprocess,sys,time
+          def adb(*args):
+              r=subprocess.run(['adb',*args],text=True,capture_output=True,timeout=20)
+              return r.stdout if r.returncode==0 else ''
+          target='kr.co.manee.app'
+          time.sleep(1)
+          legacy=sys.argv[1]=='baseline'
+          for _ in range(28):
+              adb('shell','uiautomator','dump','--compressed','/sdcard/manee.xml')
+              view=adb('shell','cat','/sdcard/manee.xml')
+              if legacy and '광고 설치 측정을 허용할까요?' in view:
+                  print('81 reproduced the reported advertising dialog')
+                  break
+              if not legacy:
+                  assert '광고 설치 측정' not in view, 'unexpected install-measurement UI'
+                  if target in view and sum(x in view for x in ['로그인 상태 유지','아이디로 로그인','카카오로 로그인'])>=2:
+                      print('82 '+sys.argv[1]+': login screen, no advertising dialog or login setting')
+                      break
+              time.sleep(1)
+          else:
+              raise SystemExit('Expected screen missing: '+sys.argv[1])
+          PY
+          launch() { adb shell am force-stop kr.co.manee.app; adb shell am start -W -n kr.co.manee.app/.MainActivity; }
+          adb install 81.apk
+          launch; python check.py baseline
+          adb install -r 82.apk
+          launch; python check.py upgrade
+          adb uninstall kr.co.manee.app
+          adb install 82.apk
+          launch; python check.py fresh
+          launch; python check.py relaunch
