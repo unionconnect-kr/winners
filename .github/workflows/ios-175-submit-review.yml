@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Prepare the exact store-eligible iPhone version and reviewer details for manual release
+      - name: Check the prepared iPhone store listing and add the version to a review draft
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -136,6 +136,26 @@ jobs:
           const a=attrs(reviewFinal.data);
           ok(a.demoAccountRequired&&must.every(k=>filled(a[k]))&&String(a.notes||'').includes(noteTitle),'REVIEW_METADATA');
           ok(rows(localeR).every(l=>filled(attrs(l).whatsNew)),'WHATS_NEW');
-          ok([...editable,'READY_FOR_REVIEW'].includes(state(checked)), 'DRAFT_ONLY');
-          summary({app,marketing,build:buildNumber,buildId:build.id,versionId:vId,versionState:state(checked),release:attrs(checked).releaseType,reviewLoginAndContact:true,whatsNew:true,submitted:false});
+          if(statusSet.has(state(checked))){
+           summary({app,marketing,build:buildNumber,state:state(checked),release:attrs(checked).releaseType,phased:!!phase,alreadySubmitted:true});
+          }else{
+           ok([...editable,'READY_FOR_REVIEW'].includes(state(checked)),'UNEXPECTED_APP_REVIEW_STATE_'+state(checked));
+           const open=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+           ok(open.length<=1&&open.every(x=>attrs(x).state==='READY_FOR_REVIEW'),'OTHER_OR_ACTIVE_REVIEW');
+           let submission=open[0];
+           if(!submission)submission=(await api('/v1/reviewSubmissions','POST',{data:{type:'reviewSubmissions',attributes:{platform:'IOS'},relationships:{app:rel('apps',app)}}})).data;
+           const subId=id(submission.id),sUrl='/v1/reviewSubmissions/'+subId;
+           const getItems=async()=>rows(await api(sUrl+'/items?include=appStoreVersion&limit=50'));
+           let items=await getItems();
+           const correct=x=>x.relationships?.appStoreVersion?.data?.id===vId;
+           ok(items.length===0||(items.length===1&&correct(items[0])),'OTHER_REVIEW_ITEMS');
+           if(!items.length){
+             await api('/v1/reviewSubmissionItems','POST',{data:{type:'reviewSubmissionItems',relationships:{reviewSubmission:rel('reviewSubmissions',subId),appStoreVersion:rel('appStoreVersions',vId)}}});
+             items=await getItems();
+           }
+           ok(items.length===1&&correct(items[0]),'EXACT_REVIEW_ITEM');
+           const prepared=(await api(sUrl)).data;
+           ok(attrs(prepared).state==='READY_FOR_REVIEW','DRAFT_REVIEW_NOT_READY');
+           summary({app,marketing,build:buildNumber,buildId:build.id,versionId:vId,submissionId:subId,review:attrs(prepared).state,release:attrs(checked).releaseType,submitted:false});
+          }
           NODE
