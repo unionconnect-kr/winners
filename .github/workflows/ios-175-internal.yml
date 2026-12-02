@@ -66,6 +66,12 @@ jobs:
               data=value.encode('utf8')
               assert hashlib.sha256(data).hexdigest()==after
               path.write_bytes(data)
+          path=root/'mobile/ios/App/App/AppDelegate.swift'
+          raw=path.read_bytes()
+          assert hashlib.sha256(raw).hexdigest()=='0f0c127296d19e11c6894bab1034bdfdeefb8493a37ab365f3f4d0beecd875f7'
+          data=raw.replace(b'public let pluginMethods = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]',b'public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]')
+          assert hashlib.sha256(data).hexdigest()=='69cbe37e207b6556b00ee71d473204ffcbf936b4f5b826a9d03f94919e08fb86'
+          path.write_bytes(data)
           PYFIX
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
