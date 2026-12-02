@@ -1,4 +1,4 @@
-name: MANEE iOS 1.75 internal TestFlight
+name: MANEE iOS 1.76 internal TestFlight
 on:
   push:
     branches: [codex/ios-175-internal-20261202]
@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Retrieve the exact iPhone build from the private staging object
         env:
-          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS175_PATCH2_INPUT_URL }}
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS176_QA_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
@@ -29,7 +29,7 @@ jobs:
           import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
           url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
           hosts = {'obpkzecgswnfuyhwvncd.supabase.co', 'obpkzecgswnfuyhwvncd.storage.supabase.co'}
-          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.75-175.1.2-Xcode.zip'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.76-176.1.1-Internal.zip'
           if url.scheme != 'https' or url.netloc not in hosts or url.path != path or not url.query or url.fragment:
               raise SystemExit('Missing or invalid temporary build input')
           origin = http.client.HTTPSConnection(url.hostname, timeout=45, context=ssl.create_default_context())
@@ -37,10 +37,10 @@ jobs:
               origin.request('GET', url.path + '?' + url.query)
               result = origin.getresponse()
               if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
-              data = result.read(6798561)
+              data = result.read(6828867)
           finally:
               origin.close()
-          if len(data) != 6798560 or hashlib.sha256(data).hexdigest() != '1927f1890250e9b6e1fdd7a0b52b2b25cca6e269f21918aaff452984a940cf0b':
+          if len(data) != 6828866 or hashlib.sha256(data).hexdigest() != 'cc2d46ab75051962ebd2ac9cd93d80447778d83d4193b22df2acf51faff66d77':
               raise SystemExit('Build input checksum mismatch')
           with zipfile.ZipFile(io.BytesIO(data)) as src:
               assert len(src.namelist()) == len(set(src.namelist()))
@@ -50,6 +50,23 @@ jobs:
                   assert not stat.S_ISLNK(item.external_attr >> 16)
               src.extractall()
           PY
+      - name: Verify final revenue labels and retain the standalone VAT estimate
+        run: |
+          cd "$RUNNER_TEMP/manee-candidate"
+          python3 - <<'PYFIX'
+          import hashlib, pathlib
+          root=pathlib.Path('.')
+          edits={'배달 3사 금액이 총매출에 이미 포함되는지 미확정 → 합산하지 않고 별도 값으로만 돌려준다. 모든 집계 화면과 엑셀은 이 함수를 공유한다.': '매출 요약과 엑셀은 보고서에 저장된 계산 기준을 사용한다.', '예상 순수익: 실매출(총매출-할인-반품)에서 전체 지출·인건비·고정지출 차감 (분류 여부와 무관). 비율 분모는 총매출 유지.': '예상 순수익과 월 비용비율은 전체 실매출 합계로 계산한다.', "totalRefund.toLocaleString()+' 차감</small>": "totalRefund.toLocaleString()+' (기록용)</small>", '<span>실매출 <small': '<span>전체 실매출 <small', '[["totalSales","총매출"],["discount","할인"],["refund","반품"]]': '[["totalSales","포스 총매출"],["discount","할인"],["refund","반품 (기록용)"]]', '[["netSales","순매출"],["cashSales","현금매출"]]': '[["netSales",report.salesCalcVersion===2?"포스 실매출":"기존 기록 실매출"],["cashSales","현금매출"]]', 'byMonth[mo]=(byMonth[mo]||0)+(ManeeSales.recorded(r)??0)': 'byMonth[mo]=(byMonth[mo]||0)+(Number(r.total_sales)||0)', '포스 총매출 합계 (할인 전)': '포스 총매출 합계'}
+          for name,(before,after) in {'mobile/www/index.html': ('5a750c2f3b93587d65501eaf7000845bae28cf34ef1ef414f16d71b2873805b5', '68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885'), 'mobile/ios/App/App/public/index.html': ('5a750c2f3b93587d65501eaf7000845bae28cf34ef1ef414f16d71b2873805b5', '68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885')}.items():
+              path=root/name
+              raw=path.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==before
+              value=raw.decode('utf8')
+              for old,new in edits.items():value=value.replace(old,new)
+              data=value.encode('utf8')
+              assert hashlib.sha256(data).hexdigest()==after
+              path.write_bytes(data)
+          PYFIX
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -64,9 +81,9 @@ jobs:
             echo "::error::Unable to prepare verification dependencies"
             exit 1
           fi
-          if ! TZ=Asia/Seoul node scripts/verify-ios175.mjs > "$RUNNER_TEMP/manee-verification.log" 2>&1; then
+          if ! TZ=Asia/Seoul node scripts/verify-ios176.mjs > "$RUNNER_TEMP/manee-verification.log" 2>&1; then
             echo "::error::Prepared iPhone verification failed"
-            grep -Eo 'verify-ios175(-feedback)?\.mjs:[0-9]+:[0-9]+|ERR_[A-Z_]+' "$RUNNER_TEMP/manee-verification.log" | head -n 5 || true
+            grep -Eo 'verify-ios176\.mjs:[0-9]+:[0-9]+|ERR_[A-Z_]+' "$RUNNER_TEMP/manee-verification.log" | head -n 5 || true
             exit 1
           fi
       - name: Check the destination app and build number in App Store Connect
@@ -99,7 +116,7 @@ jobs:
           security find-identity -v -p codesigning "$signing_dir/signing.keychain-db" > "$signing_dir/identities.txt"
           node ../release/prepare-profile.mjs "$signing_dir"
           bash ../release/install-profile.sh
-      - name: Archive, export and verify signed build 175.1.2
+      - name: Archive, export and verify signed internal-only build 176.1.1
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
@@ -122,7 +139,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          MANEE_INTERNAL_BUILD: ios-175-internal
+          MANEE_INTERNAL_BUILD: ios-176-internal
         run: |
           set -euo pipefail
           node "$RUNNER_TEMP/manee-candidate/release/connect-testflight.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
