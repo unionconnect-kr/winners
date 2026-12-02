@@ -42,9 +42,20 @@ jobs:
           img='system-images;android-30;google_apis;x86_64'
           sdkmanager "$img" emulator platform-tools >/dev/null
           echo no | avdmanager create avd -n ManeeQA -k "$img" --force >/dev/null
-          emulator -avd ManeeQA -accel on -no-window -noaudio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > emulator.log 2>&1 &
+          export QT_QPA_PLATFORM=offscreen
+          emulator -version | head -6
+          emulator -list-avds
+          df -h "$RUNNER_TEMP" "$HOME"
+          emulator -avd ManeeQA -accel on -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -gpu swiftshader_indirect -memory 2048 -partition-size 2048 > emulator.log 2>&1 &
+          emulator_pid=$!
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 180 adb wait-for-device
+          adb start-server
+          for tick in $(seq 1 80); do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then tail -80 emulator.log; exit 1; fi
+            if adb devices | grep -qE 'emulator-[0-9]+[[:space:]]+device'; then break; fi
+            sleep 2
+          done
+          timeout 15 adb wait-for-device || { tail -80 emulator.log; exit 1; }
           timeout 300 bash -c 'until test "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1; do sleep 2; done'
           adb shell input keyevent KEYCODE_WAKEUP
           adb shell wm dismiss-keyguard
