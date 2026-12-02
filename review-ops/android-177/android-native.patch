@@ -1,0 +1,222 @@
+diff --git a/mobile/android/app/build.gradle b/mobile/android/app/build.gradle
+index 1d297d2..a0e4c60 100644
+--- a/mobile/android/app/build.gradle
++++ b/mobile/android/app/build.gradle
+@@ -8,8 +8,6 @@ android {
+         minSdkVersion rootProject.ext.minSdkVersion
+         targetSdkVersion rootProject.ext.targetSdkVersion
+-        resValue 'string', 'manee_meta_app_id', '1671349954470486'
+-        resValue 'string', 'manee_meta_client_token', providers.gradleProperty('maneeMetaClientToken').orElse(providers.environmentVariable('MANEE_META_CLIENT_TOKEN')).getOrElse('')
+-        versionCode = project.hasProperty('maneeRelease176') ? 81 : project.hasProperty('maneeQa176') ? 80 : (project.hasProperty('maneeRelease167') || project.hasProperty('maneeQa167')) ? 68 : project.hasProperty('maneeRelease166') ? 67 : project.hasProperty('maneeRelease165') ? 66 : project.hasProperty('maneeRelease164') ? 65 : project.hasProperty('maneeRelease163') ? 64 : project.hasProperty('maneeRelease162') ? 63 : project.hasProperty('maneeRelease161') ? 62 : project.hasProperty('maneeRelease160') ? 61 : project.hasProperty('maneeRelease159') ? 60 : project.hasProperty('maneeRelease158') ? 59 : project.hasProperty('maneeRelease157') ? 58 : project.hasProperty('maneeRelease156') ? 57 : project.hasProperty('maneeRelease155') ? 56 : project.hasProperty('maneeRelease154') ? 55 : project.hasProperty('maneeRelease153') ? 54 : project.hasProperty('maneeRelease152') ? 53 : project.hasProperty('maneeRelease151') ? 52 : project.hasProperty('maneeRelease150') ? 51 : project.hasProperty('maneeRelease149') ? 50 : project.hasProperty('maneeRelease148') ? 49 : project.hasProperty('maneeRelease147') ? 48 : project.hasProperty('maneeRelease146') ? 47 : project.hasProperty('maneeRelease145') ? 46 : project.hasProperty('maneeQa144') ? 45 : project.hasProperty('maneeQa143') ? 44 : (project.hasProperty('maneeQa142') ? 43 : 23)
+-        versionName = (project.hasProperty('maneeRelease176') || project.hasProperty('maneeQa176')) ? '1.76' : (project.hasProperty('maneeRelease167') || project.hasProperty('maneeQa167')) ? '1.67' : project.hasProperty('maneeRelease166') ? '1.66' : project.hasProperty('maneeRelease165') ? '1.65' : project.hasProperty('maneeRelease164') ? '1.64' : project.hasProperty('maneeRelease163') ? '1.63' : project.hasProperty('maneeRelease162') ? '1.62' : project.hasProperty('maneeRelease161') ? '1.61' : project.hasProperty('maneeRelease160') ? '1.60' : project.hasProperty('maneeRelease159') ? '1.59' : project.hasProperty('maneeRelease158') ? '1.58' : project.hasProperty('maneeRelease157') ? '1.57' : project.hasProperty('maneeRelease156') ? '1.56' : project.hasProperty('maneeRelease155') ? '1.55' : project.hasProperty('maneeRelease154') ? '1.54' : project.hasProperty('maneeRelease153') ? '1.53' : project.hasProperty('maneeRelease152') ? '1.52' : project.hasProperty('maneeRelease151') ? '1.51' : project.hasProperty('maneeRelease150') ? '1.50' : project.hasProperty('maneeRelease149') ? '1.49' : project.hasProperty('maneeRelease148') ? '1.48' : project.hasProperty('maneeRelease147') ? '1.47' : project.hasProperty('maneeRelease146') ? '1.46' : project.hasProperty('maneeRelease145') ? '1.45' : project.hasProperty('maneeQa144') ? '1.44' : project.hasProperty('maneeQa143') ? '1.43' : (project.hasProperty('maneeQa142') ? '1.42-sector1-4-test' : '1.22')
++        versionCode = project.hasProperty('maneeRelease177') ? 82 : project.hasProperty('maneeRelease176') ? 81 : project.hasProperty('maneeQa176') ? 80 : (project.hasProperty('maneeRelease167') || project.hasProperty('maneeQa167')) ? 68 : project.hasProperty('maneeRelease166') ? 67 : project.hasProperty('maneeRelease165') ? 66 : project.hasProperty('maneeRelease164') ? 65 : project.hasProperty('maneeRelease163') ? 64 : project.hasProperty('maneeRelease162') ? 63 : project.hasProperty('maneeRelease161') ? 62 : project.hasProperty('maneeRelease160') ? 61 : project.hasProperty('maneeRelease159') ? 60 : project.hasProperty('maneeRelease158') ? 59 : project.hasProperty('maneeRelease157') ? 58 : project.hasProperty('maneeRelease156') ? 57 : project.hasProperty('maneeRelease155') ? 56 : project.hasProperty('maneeRelease154') ? 55 : project.hasProperty('maneeRelease153') ? 54 : project.hasProperty('maneeRelease152') ? 53 : project.hasProperty('maneeRelease151') ? 52 : project.hasProperty('maneeRelease150') ? 51 : project.hasProperty('maneeRelease149') ? 50 : project.hasProperty('maneeRelease148') ? 49 : project.hasProperty('maneeRelease147') ? 48 : project.hasProperty('maneeRelease146') ? 47 : project.hasProperty('maneeRelease145') ? 46 : project.hasProperty('maneeQa144') ? 45 : project.hasProperty('maneeQa143') ? 44 : (project.hasProperty('maneeQa142') ? 43 : 23)
++        versionName = project.hasProperty('maneeRelease177') ? '1.77' : (project.hasProperty('maneeRelease176') || project.hasProperty('maneeQa176')) ? '1.76' : (project.hasProperty('maneeRelease167') || project.hasProperty('maneeQa167')) ? '1.67' : project.hasProperty('maneeRelease166') ? '1.66' : project.hasProperty('maneeRelease165') ? '1.65' : project.hasProperty('maneeRelease164') ? '1.64' : project.hasProperty('maneeRelease163') ? '1.63' : project.hasProperty('maneeRelease162') ? '1.62' : project.hasProperty('maneeRelease161') ? '1.61' : project.hasProperty('maneeRelease160') ? '1.60' : project.hasProperty('maneeRelease159') ? '1.59' : project.hasProperty('maneeRelease158') ? '1.58' : project.hasProperty('maneeRelease157') ? '1.57' : project.hasProperty('maneeRelease156') ? '1.56' : project.hasProperty('maneeRelease155') ? '1.55' : project.hasProperty('maneeRelease154') ? '1.54' : project.hasProperty('maneeRelease153') ? '1.53' : project.hasProperty('maneeRelease152') ? '1.52' : project.hasProperty('maneeRelease151') ? '1.51' : project.hasProperty('maneeRelease150') ? '1.50' : project.hasProperty('maneeRelease149') ? '1.49' : project.hasProperty('maneeRelease148') ? '1.48' : project.hasProperty('maneeRelease147') ? '1.47' : project.hasProperty('maneeRelease146') ? '1.46' : project.hasProperty('maneeRelease145') ? '1.45' : project.hasProperty('maneeQa144') ? '1.44' : project.hasProperty('maneeQa143') ? '1.43' : (project.hasProperty('maneeQa142') ? '1.42-sector1-4-test' : '1.22')
+         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+         aaptOptions {
+@@ -37,5 +35,5 @@ android {
+         }
+         release {
+-            if (!project.hasProperty('maneeUnsignedStore176Input')) signingConfig signingConfigs.upload
++            if (!project.hasProperty('maneeUnsignedStore177Input')) signingConfig signingConfigs.upload
+             minifyEnabled false
+             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+@@ -45,5 +43,5 @@ android {
+ 
+ gradle.taskGraph.whenReady { graph ->
+-    if ((project.hasProperty('maneeRelease145') || project.hasProperty('maneeRelease146') || project.hasProperty('maneeRelease147') || project.hasProperty('maneeRelease148') || project.hasProperty('maneeRelease149') || project.hasProperty('maneeRelease150') || project.hasProperty('maneeRelease151') || project.hasProperty('maneeRelease152') || project.hasProperty('maneeRelease153') || project.hasProperty('maneeRelease154') || project.hasProperty('maneeRelease155') || project.hasProperty('maneeRelease156') || project.hasProperty('maneeRelease157') || project.hasProperty('maneeRelease158') || project.hasProperty('maneeRelease159') || project.hasProperty('maneeRelease160') || project.hasProperty('maneeRelease161') || project.hasProperty('maneeRelease162') || project.hasProperty('maneeRelease163') || project.hasProperty('maneeRelease164') || project.hasProperty('maneeRelease165') || project.hasProperty('maneeRelease166') || project.hasProperty('maneeRelease167') || project.hasProperty('maneeRelease176')) && graph.allTasks.any { it.path == ':app:preDebugBuild' }) {
++    if ((project.hasProperty('maneeRelease145') || project.hasProperty('maneeRelease146') || project.hasProperty('maneeRelease147') || project.hasProperty('maneeRelease148') || project.hasProperty('maneeRelease149') || project.hasProperty('maneeRelease150') || project.hasProperty('maneeRelease151') || project.hasProperty('maneeRelease152') || project.hasProperty('maneeRelease153') || project.hasProperty('maneeRelease154') || project.hasProperty('maneeRelease155') || project.hasProperty('maneeRelease156') || project.hasProperty('maneeRelease157') || project.hasProperty('maneeRelease158') || project.hasProperty('maneeRelease159') || project.hasProperty('maneeRelease160') || project.hasProperty('maneeRelease161') || project.hasProperty('maneeRelease162') || project.hasProperty('maneeRelease163') || project.hasProperty('maneeRelease164') || project.hasProperty('maneeRelease165') || project.hasProperty('maneeRelease166') || project.hasProperty('maneeRelease167') || project.hasProperty('maneeRelease176') || project.hasProperty('maneeRelease177')) && graph.allTasks.any { it.path == ':app:preDebugBuild' }) {
+         throw new GradleException('Store updates must use the production release variant.');
+     }
+@@ -59,7 +57,7 @@ gradle.taskGraph.whenReady { graph ->
+         workingDir rootProject.projectDir.parentFile
+         commandLine 'node', 'scripts/verify-android-build.mjs', environment
+-        if (variantName == 'Release' && project.hasProperty('maneeUnsignedStore176Input')) {
+-            if (!project.hasProperty('maneeRelease176')) throw new GradleException('Unsigned review input requires the 1.76 store variant.')
+-            args '--unsigned-176-signing-input'
++        if (variantName == 'Release' && project.hasProperty('maneeUnsignedStore177Input')) {
++            if (!project.hasProperty('maneeRelease177')) throw new GradleException('Unsigned review input requires the 1.77 store variant.')
++            args '--unsigned-177-signing-input'
+         }
+     }
+@@ -74,5 +72,4 @@ repositories {
+ 
+ dependencies {
+-    implementation 'com.facebook.android:facebook-core:19.0.1'
+     implementation 'com.android.billingclient:billing:9.1.0'
+     implementation fileTree(include: ['*.jar'], dir: 'libs')
+diff --git a/mobile/android/app/src/main/AndroidManifest.xml b/mobile/android/app/src/main/AndroidManifest.xml
+index c9d1d55..30f5c0b 100644
+--- a/mobile/android/app/src/main/AndroidManifest.xml
++++ b/mobile/android/app/src/main/AndroidManifest.xml
+@@ -16,11 +16,4 @@
+         <meta-data android:name="com.google.firebase.messaging.default_notification_icon" android:resource="@drawable/ic_notification" />
+ 
+-        <meta-data android:name="com.facebook.sdk.ApplicationId" android:value="@string/manee_meta_app_id" />
+-        <meta-data android:name="com.facebook.sdk.ClientToken" android:value="@string/manee_meta_client_token" />
+-        <meta-data android:name="com.facebook.sdk.AutoInitEnabled" android:value="false" />
+-        <meta-data android:name="com.facebook.sdk.AutoLogAppEventsEnabled" android:value="false" />
+-        <meta-data android:name="com.facebook.sdk.AdvertiserIDCollectionEnabled" android:value="false" />
+-        <provider android:name="com.facebook.internal.FacebookInitProvider" android:authorities="${applicationId}.FacebookInitProvider" tools:node="remove" />
+-        <service android:name=".ManeeInstallService" android:process=":manee_install" android:exported="false" />
+ 
+         <activity
+@@ -62,4 +55,7 @@
+     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
++    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />
++    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
++    <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
+     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_CUSTOM_AUDIENCE" tools:node="remove" />
+     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
+diff --git a/mobile/android/app/src/main/java/kr/co/manee/app/MainActivity.java b/mobile/android/app/src/main/java/kr/co/manee/app/MainActivity.java
+index 69a8731..eaf5cf5 100644
+--- a/mobile/android/app/src/main/java/kr/co/manee/app/MainActivity.java
++++ b/mobile/android/app/src/main/java/kr/co/manee/app/MainActivity.java
+@@ -5,15 +5,4 @@ import com.getcapacitor.BridgeActivity;
+ 
+ public class MainActivity extends BridgeActivity {
+-    private boolean offeredMeasurement;
+-
+-    @Override
+-    protected void onPostResume() {
+-        super.onPostResume();
+-        if (!offeredMeasurement) {
+-            offeredMeasurement = true;
+-            ManeeInstallMeasurement.firstOpen(this);
+-        }
+-    }
+-
+     @Override
+     public void onCreate(Bundle savedInstanceState) {
+@@ -23,5 +12,4 @@ public class MainActivity extends BridgeActivity {
+         registerPlugin(ManeePlayBillingPlugin.class);
+         registerPlugin(ManeeAppUpdatePlugin.class);
+-        registerPlugin(ManeeInstallMeasurement.class);
+         registerPlugin(ManeeNotificationSettingsPlugin.class);
+         super.onCreate(savedInstanceState);
+diff --git a/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallMeasurement.java b/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallMeasurement.java
+deleted file mode 100644
+index c6b9071..0000000
+--- a/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallMeasurement.java
++++ /dev/null
+@@ -1,48 +0,0 @@
+-package kr.co.manee.app;
+-
+-import android.app.Activity;
+-import android.app.AlertDialog;
+-import android.content.Context;
+-import android.content.Intent;
+-import android.content.SharedPreferences;
+-import com.getcapacitor.Plugin;
+-import com.getcapacitor.PluginCall;
+-import com.getcapacitor.PluginMethod;
+-import com.getcapacitor.annotation.CapacitorPlugin;
+-
+-@CapacitorPlugin(name = "ManeeInstallMeasurement")
+-public class ManeeInstallMeasurement extends Plugin {
+-    private static SharedPreferences preferences(Context context) {
+-        return context.getSharedPreferences("manee_install_consent_v1", Context.MODE_PRIVATE);
+-    }
+-
+-    static void firstOpen(Activity activity) {
+-        if (!preferences(activity).contains("allowed")) {
+-            choose(activity);
+-        } else if (preferences(activity).getBoolean("allowed", false)) {
+-            activity.startService(new Intent(activity, ManeeInstallService.class));
+-        }
+-    }
+-
+-    static void choose(Activity activity) {
+-        if (activity.isFinishing() || activity.isDestroyed()) return;
+-        new AlertDialog.Builder(activity)
+-            .setTitle("광고 설치 측정을 허용할까요?")
+-            .setMessage("허용하면 매니가 광고 식별자와 앱 설치 정보를 Meta에 보내 광고를 통한 설치 수를 확인해요. 선택은 계정 화면에서 변경할 수 있어요.")
+-            .setPositiveButton("허용", (dialog, which) -> select(activity, true))
+-            .setNegativeButton("허용 안 함", (dialog, which) -> select(activity, false))
+-            .setOnCancelListener(dialog -> select(activity, false))
+-            .show();
+-    }
+-
+-    private static void select(Activity activity, boolean allowed) {
+-        preferences(activity).edit().putBoolean("allowed", allowed).apply();
+-        Intent intent = new Intent(activity, ManeeInstallService.class);
+-        if (allowed) activity.startService(intent);
+-        else activity.stopService(intent);
+-    }
+-
+-    @PluginMethod public void settings(PluginCall call) {
+-        getActivity().runOnUiThread(() -> { choose(getActivity()); call.resolve(); });
+-    }
+-}
+diff --git a/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallService.java b/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallService.java
+deleted file mode 100644
+index b98e5db..0000000
+--- a/mobile/android/app/src/main/java/kr/co/manee/app/ManeeInstallService.java
++++ /dev/null
+@@ -1,41 +0,0 @@
+-package kr.co.manee.app;
+-
+-import android.app.Service;
+-import android.content.Intent;
+-import android.os.Handler;
+-import android.os.IBinder;
+-import android.os.Looper;
+-import com.facebook.FacebookSdk;
+-import com.facebook.appevents.AppEventsLogger;
+-
+-/** The SDK observes no MANEE activities in this process. App purchases and account events stay outside it. */
+-public class ManeeInstallService extends Service {
+-    private final Handler main = new Handler(Looper.getMainLooper());
+-    private final Runnable finish = this::stopSelf;
+-    private boolean requested;
+-
+-    @Override public IBinder onBind(Intent intent) { return null; }
+-
+-    @SuppressWarnings("deprecation")
+-    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+-        if (intent == null) { stopSelf(); return START_NOT_STICKY; }
+-        if (!requested) {
+-            requested = true;
+-            FacebookSdk.sdkInitialize(getApplicationContext());
+-            FacebookSdk.setAutoLogAppEventsEnabled(false);
+-            FacebookSdk.setAdvertiserIDCollectionEnabled(true);
+-            FacebookSdk.fullyInitialize();
+-            AppEventsLogger.activateApp(getApplication());
+-        }
+-        main.removeCallbacks(finish);
+-        main.postDelayed(finish, 60000);
+-        return START_NOT_STICKY;
+-    }
+-
+-    @Override public void onDestroy() {
+-        main.removeCallbacks(finish);
+-        super.onDestroy();
+-        // Terminate only the private measurement process on withdrawal or timeout.
+-        android.os.Process.killProcess(android.os.Process.myPid());
+-    }
+-}
+diff --git a/mobile/scripts/verify-android-build.mjs b/mobile/scripts/verify-android-build.mjs
+index fd77e15..3e8d773 100644
+--- a/mobile/scripts/verify-android-build.mjs
++++ b/mobile/scripts/verify-android-build.mjs
+@@ -26,6 +26,6 @@ export function verifyAndroidAssets({info, appConfig, environment, environments,
+       assert.match(info.versionName, /^1\.\d{2}$/);
+       const minor = Number(info.versionName.slice(2));
+-      assert.ok((minor >= 45 && minor <= 67) || minor === 76, 'Unsupported Android store version');
+-      assert.equal(info.versionCode, minor === 76 ? 81 : minor + 1);
++      assert.ok((minor >= 45 && minor <= 67) || [76,77].includes(minor), 'Unsupported Android store version');
++      assert.equal(info.versionCode, minor >= 76 ? minor + 5 : minor + 1);
+       if (minor >= 46) assert.equal(info.usernameRecoveryEnabled, true);
+       if (minor >= 47) assert.equal(info.smsResendSeconds, 30);
+@@ -60,8 +60,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
+     environments: JSON.parse(readFileSync(resolve(mobile, '../config/environments.json'), 'utf8'))});
+   if (environment === 'production') {
+-    if (process.argv[3] === '--unsigned-176-signing-input') {
++    if (process.argv[3] === '--unsigned-177-signing-input') {
+       const info = JSON.parse(readFileSync(resolve(assets, 'build-info.json'), 'utf8'));
+-      assert.equal(info.versionName, '1.76');
+-      assert.equal(info.versionCode, 81);
++      assert.equal(info.versionName, '1.77');
++      assert.equal(info.versionCode, 82);
+       assert.equal(info.releasePurpose, 'store-update');
+     } else {
