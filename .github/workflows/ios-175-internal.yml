@@ -148,6 +148,35 @@ jobs:
               assert hashlib.sha256(data).hexdigest()==expected,name
               path.write_bytes(data)
           PYMARK
+      - name: Verify internal 176.1.3 login screen and retained consent settings
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/manee-candidate"
+          python3 - <<'PYLOGIN'
+          import hashlib, pathlib
+          hashes = {'mobile/www/index.html': ['ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c', 'adcaba80182ac5a6405cf974cd71cae278ee71a1bc6539b536ce61b169a9fbe3'], 'mobile/ios/App/App/public/index.html': ['ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c', 'adcaba80182ac5a6405cf974cd71cae278ee71a1bc6539b536ce61b169a9fbe3'], 'release/build.sh': ['d536320249135b8ffe513f78bcfa12a10e0c9641c69b06a9b16a8b66e6887752', 'df2db2b3481fbebe502f0b705fa30057f3155f89cba3b0926522dd7f12921bc2'], 'release/existing.mjs': ['a723170c34ff6ed17521fb07f47ec5e7f6c6c402147e260c6762d8c620d78f6e', '50a4a90172b0b1232900fb0d6b5e204b15fe58f16fcd5b335e19207160f669a8'], 'release/connect-testflight.mjs': ['e06bdd753ff62d4a355558f3e0517b43374feb3ed5d2cfb3339ef48b59659858', '8714dde92783d2eef386bf8fde992b560b8a41042f61c410b506056551c604c0'], 'mobile/scripts/verify-ios176.mjs': ['76d2fc413ba22a6136d2a356b923b2e2e981682eff8bc6c2fec1b5cd5e7192f6', '9ee932e0139bc2d53f45e3fa8d38a988c97c89a38c05c60a4d94801587f2da26'], 'mobile/ios/App/App.xcodeproj/project.pbxproj': ['2a008f6a9ac924316aa7a3c49eba90165f5f65b5aad5af12c049a132932602fd', '2948f378d8df85d2800ec4b516f37f00e4ffe373132aae85e8953daa674be466'], 'mobile/www/build-info.json': ['f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6', 'ef8b1f5e58222e2bd5492ae8dfb7b9da6fd438b0a94ec42dacdba709dcf0f5b4'], 'mobile/ios/App/App/public/build-info.json': ['f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6', 'ef8b1f5e58222e2bd5492ae8dfb7b9da6fd438b0a94ec42dacdba709dcf0f5b4']}
+          html_replacements = [('return \'<button type="button" data-install-settings>광고 설치 측정 설정</button>\';', 'return \'<button type="button" data-install-settings>\'+teamIcon(\'settings\')+\'<span class="tm-text"><strong>광고 설치 측정 설정</strong></span><span class="tm-chev" aria-hidden="true">›</span></button>\';'), ('html += installMeasurementSettingsButton()+\'<div class="ml-social-slot" data-social-layout="buttons">', 'html += \'<div class="ml-social-slot" data-social-layout="buttons">'), ("    html+=teamMenuRow('help','help','사용법·문의','근무 기록과 사용 안내')+'</div>';\n    html+=installMeasurementSettingsButton();", "    html+=installMeasurementSettingsButton();\n    html+=teamMenuRow('help','help','사용법·문의','근무 기록과 사용 안내')+'</div>';")]
+          for name, (before, after) in hashes.items():
+              path = pathlib.Path(name)
+              raw = path.read_bytes()
+              assert hashlib.sha256(raw).hexdigest() == before, name
+              value = raw.decode('utf-8')
+              if name.endswith('/index.html'):
+                  for old, new in html_replacements:
+                      assert value.count(old) == 1, name
+                      value = value.replace(old, new, 1)
+              else:
+                  assert '176.1.2' in value, name
+                  value = value.replace('176.1.2', '176.1.3')
+                  if name.endswith('/verify-ios176.mjs'):
+                      anchor = "assert.ok(html.includes('changeAuthChecklist')"
+                      assert value.count(anchor) == 1
+                      value = value.replace(anchor, 'assert.ok(!html.includes("html += installMeasurementSettingsButton()+\'<div class=\\"ml-social-slot\\""));\nassert.equal(html.split(\'installMeasurementSettingsButton()\').length - 1, 3);' + '\n' + anchor, 1)
+              data = value.encode('utf-8')
+              assert hashlib.sha256(data).hexdigest() == after, name
+              path.write_bytes(data)
+          print('Verified internal 176.1.3 login and post-login settings assets.')
+          PYLOGIN
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -203,7 +232,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is True and options['destination']=='export'
           print('Apple export options verified for internal TestFlight only.')
           PY
-      - name: Archive, export and verify signed internal-only build 176.1.2
+      - name: Archive, export and verify signed internal-only build 176.1.3
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
