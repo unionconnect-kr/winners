@@ -4,10 +4,10 @@ on:
     branches: [codex/android-176-store-review-20261202]
     paths: [.github/workflows/android-177-launch-check.yml]
 permissions:
-  contents: read
+  contents: write # GitHub only lists draft releases for push-capable callers.
 jobs:
   verify:
-    if: github.repository == 'unionconnect-kr/winners' && github.actor_id == '339396058'
+    if: github.workflow_sha == github.sha && github.repository == 'unionconnect-kr/winners' && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.ref == 'refs/heads/codex/android-176-store-review-20261202' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/android-177-launch-check.yml@refs/heads/codex/android-176-store-review-20261202'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -56,9 +56,15 @@ jobs:
           target='kr.co.manee.app'
           time.sleep(1)
           legacy=sys.argv[1]=='baseline'
+          sample = ''
           for _ in range(28):
               adb('shell','uiautomator','dump','--compressed','/sdcard/manee.xml')
               view=adb('shell','cat','/sdcard/manee.xml')
+              if view:
+                  import xml.etree.ElementTree as ET
+                  try:
+                      sample=' | '.join((x.get('text') or x.get('content-desc') or x.get('class',''))[:90] for x in ET.fromstring(view).iter('node'))[:1800]
+                  except ET.ParseError: pass
               if legacy and '광고 설치 측정을 허용할까요?' in view:
                   print('81 reproduced the reported advertising dialog')
                   break
@@ -69,7 +75,7 @@ jobs:
                       break
               time.sleep(1)
           else:
-              raise SystemExit('Expected screen missing: '+sys.argv[1])
+              raise SystemExit('Expected screen missing: '+sys.argv[1]+' '+sample)
           PY
           launch() { adb shell am force-stop kr.co.manee.app; adb shell am start -W -n kr.co.manee.app/.MainActivity; }
           adb install 81.apk
