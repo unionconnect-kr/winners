@@ -1,4 +1,4 @@
-name: MANEE iOS 1.76 hold previous iPhone build
+name: MANEE iOS 1.76 remove superseded iPhone build from review
 on:
   push:
     branches: [codex/stores-175-review-20261202]
@@ -65,11 +65,9 @@ jobs:
           ok(build?.id===buildId&&attrs(build).version===buildNumber&&attrs(build).processingState==='VALID'&&attrs(build).buildAudienceType==='APP_STORE_ELIGIBLE','EXACT_BUILD');
           ok(submission?.id===submissionId&&attrs(submission).submittedDate&&rows(items).some(x=>x.relationships?.appStoreVersion?.data?.id===versionId),'EXISTING_SUBMISSION');
           ok(!phased,'UNEXPECTED_PHASED_RELEASE');
-          const beforeState=state(before);
-          const live=['PENDING_APPLE_RELEASE','PROCESSING_FOR_APP_STORE','PROCESSING_FOR_DISTRIBUTION','READY_FOR_SALE','READY_FOR_DISTRIBUTION'];
-          if(live.includes(beforeState)){summary({action:'RELEASE_ALREADY_STARTED',beforeState,build:buildNumber});throw Error('RELEASE_ALREADY_STARTED');}
-          if(attrs(before).releaseType!=='MANUAL') await api(versionPath,'PATCH',{data:{...ref('appStoreVersions',versionId),attributes:{releaseType:'MANUAL'}}});
-          const after=await version();
-          summary({verifiedAt:new Date().toISOString(),build:buildNumber,versionState:state(after),releaseType:attrs(after).releaseType,oldReleaseType:attrs(before).releaseType});
-          ok(attrs(after).releaseType==='MANUAL'&&!live.includes(state(after)),'MANUAL_HOLD_NOT_VERIFIED');
+          ok(attrs(before).releaseType==='MANUAL','HELD_BUILD');
+          ok(rows(items).length===1,'ONLY_THIS_VERSION');
+          ok(['WAITING_FOR_REVIEW','IN_REVIEW','WAITING_FOR_EXPORT_COMPLIANCE'].includes(state(before)),'EXPECTED_SUBMITTED_BUILD_'+state(before));
+          await api(submissionPath,'PATCH',{data:{...ref('reviewSubmissions',submissionId),attributes:{canceled:true}}});
+          for(let i=0;i<30;i++){const [v,r]=await Promise.all([version(),review()]);if(attrs(r).state==='CANCELED'||state(v)==='DEVELOPER_REJECTED'){summary({verifiedAt:new Date().toISOString(),build:buildNumber,releaseType:attrs(v).releaseType,state:state(v),submission:attrs(r).state});break;}if(i===29)throw Error('CANCELLATION_PENDING');await new Promise(resolve=>setTimeout(resolve,3000));}
           NODE
