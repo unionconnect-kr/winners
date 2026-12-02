@@ -1,4 +1,4 @@
-name: MANEE iOS 1.76 remove superseded iPhone build from review
+name: MANEE iOS 1.76 App Review
 on:
   push:
     branches: [codex/stores-175-review-20261202]
@@ -11,9 +11,9 @@ jobs:
   review:
     if: github.workflow_sha == github.sha && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.repository == 'unionconnect-kr/winners' && github.ref == 'refs/heads/codex/stores-175-review-20261202' && github.event_name == 'push' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-175-submit-review.yml@refs/heads/codex/stores-175-review-20261202'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 40
     steps:
-      - name: Update and verify the submitted version release preference in place
+      - name: Submit the exact store-eligible iPhone build for review with manual release
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -22,7 +22,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
           import {sign} from 'node:crypto';
-          const app='6820833544', bundle='kr.co.manee.app', marketing='1.76', buildNumber='176.1.4';
+          const app='6820833544', bundle='kr.co.manee.app', marketing='1.76', buildNumber='176.1.5';
           const ref=(type,id)=>({type,id});
           const rel=(type,id)=>({data:ref(type,id)});
           const esc=encodeURIComponent;
@@ -52,22 +52,118 @@ jobs:
           }
           function summary(value){const line=JSON.stringify(value);console.log(line);appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');}
           function state(v){return v?.attributes?.appStoreState||v?.attributes?.appVersionState;}
-          const versionId='05d220c3-4fc3-430d-8750-16124dd8152f',buildId='4c1d1ed3-5739-455b-8252-a982717490a7',submissionId='bf10d63e-7f36-4855-9016-a44a8635fdc1';
-          const versionPath='/v1/appStoreVersions/'+versionId,submissionPath='/v1/reviewSubmissions/'+submissionId;
-          const appRow=(await api(appScope+'?fields[apps]=bundleId')).data;
-          ok(appRow?.id===app&&attrs(appRow).bundleId===bundle,'APP_IDENTITY');
-          const version=async()=>(await api(versionPath)).data;
-          const selected=async()=>(await api(versionPath+'/build')).data;
-          const review=async()=>(await api(submissionPath)).data;
-          const phase=async()=>(await api(versionPath+'/appStoreVersionPhasedRelease','GET',undefined,true)).data;
-          const [before,build,submission,phased,items]=await Promise.all([version(),selected(),review(),phase(),api(submissionPath+'/items?include=appStoreVersion&limit=50')]);
-          ok(before?.id===versionId&&attrs(before).platform==='IOS'&&attrs(before).versionString===marketing,'EXACT_VERSION');
-          ok(build?.id===buildId&&attrs(build).version===buildNumber&&attrs(build).processingState==='VALID'&&attrs(build).buildAudienceType==='APP_STORE_ELIGIBLE','EXACT_BUILD');
-          ok(submission?.id===submissionId&&attrs(submission).submittedDate&&rows(items).some(x=>x.relationships?.appStoreVersion?.data?.id===versionId),'EXISTING_SUBMISSION');
-          ok(!phased,'UNEXPECTED_PHASED_RELEASE');
-          ok(attrs(before).releaseType==='MANUAL','HELD_BUILD');
-          ok(rows(items).length===1,'ONLY_THIS_VERSION');
-          ok(['WAITING_FOR_REVIEW','IN_REVIEW','WAITING_FOR_EXPORT_COMPLIANCE'].includes(state(before)),'EXPECTED_SUBMITTED_BUILD_'+state(before));
-          await api(submissionPath,'PATCH',{data:{...ref('reviewSubmissions',submissionId),attributes:{canceled:true}}});
-          for(let i=0;i<30;i++){const [v,r]=await Promise.all([version(),review()]);if(attrs(r).state==='CANCELED'||state(v)==='DEVELOPER_REJECTED'){summary({verifiedAt:new Date().toISOString(),build:buildNumber,releaseType:attrs(v).releaseType,state:state(v),submission:attrs(r).state});break;}if(i===29)throw Error('CANCELLATION_PENDING');await new Promise(resolve=>setTimeout(resolve,3000));}
+          const appInfo=(await api(appScope+'?fields[apps]=bundleId,primaryLocale')).data;
+          ok(appInfo?.id===app&&attrs(appInfo).bundleId===bundle,'APP_MATCH');
+          let builds=[];
+          for(let attempt=0;attempt<60;attempt++){
+            builds=rows(await api('/v1/builds?filter[app]='+app+'&filter[version]='+buildNumber+'&limit=10'));
+            if(builds.length>1 || (builds[0]&&attrs(builds[0]).processingState!=='PROCESSING'))break;
+            if(attempt<59)await new Promise(resolve=>setTimeout(resolve,25000));
+          }
+          ok(builds.length===1&&attrs(builds[0]).version===buildNumber&&attrs(builds[0]).processingState==='VALID'&&attrs(builds[0]).usesNonExemptEncryption===false&&!attrs(builds[0]).expired,'BUILD_MATCH');
+          const build=builds[0], pre=(await api('/v1/builds/'+id(build.id)+'/preReleaseVersion')).data;
+          ok(attrs(pre).version===marketing&&attrs(pre).platform==='IOS','BUILD_PRE_VERSION');
+          const versions=rows(await api(appScope+'/appStoreVersions?filter[platform]=IOS&limit=100'));
+          let target=versions.find(v=>attrs(v).versionString===marketing&&attrs(v).platform==='IOS');
+          const activeSubs=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+          ok(attrs(build).buildAudienceType==='APP_STORE_ELIGIBLE','APP_STORE_ELIGIBILITY');
+          const previous=versions.find(v=>attrs(v).versionString==='1.75'&&attrs(v).platform==='IOS'&&['READY_FOR_SALE','READY_FOR_DISTRIBUTION'].includes(state(v)));
+          ok(previous,'PREVIOUS_REVIEWED_VERSION');
+          const previousBuild=(await api('/v1/appStoreVersions/'+id(previous.id)+'/build')).data;
+          ok(previousBuild?.id==='77bf3477-cfb9-4577-a41f-b696b85be1fa'&&attrs(previousBuild).version==='175.1.3','PREVIOUS_PRODUCTION_BUILD');
+          const statusSet=new Set(['WAITING_FOR_REVIEW','IN_REVIEW','PENDING_DEVELOPER_RELEASE','PENDING_APPLE_RELEASE','PROCESSING_FOR_APP_STORE','PROCESSING_FOR_DISTRIBUTION','READY_FOR_DISTRIBUTION','READY_FOR_SALE']);
+          ok(target?.id==='05d220c3-4fc3-430d-8750-16124dd8152f','REPLACE_EXISTING_176_ONLY');
+          if(!target){
+           ok(activeSubs.length===0,'OTHER_SUBMISSION_EXISTS');
+           const versionAttrs={versionString:marketing,platform:'IOS',releaseType:'MANUAL'};
+           if(attrs(previous).copyright)versionAttrs.copyright=attrs(previous).copyright;
+           target=(await api('/v1/appStoreVersions','POST',{data:{type:'appStoreVersions',attributes:versionAttrs,relationships:{app:rel('apps',app),build:rel('builds',build.id)}}})).data;
+          }
+          ok(target?.type==='appStoreVersions'&&attrs(target).versionString===marketing&&attrs(target).platform==='IOS','SUBMISSION_VERSION');
+          const vId=id(target.id),vUrl='/v1/appStoreVersions/'+vId;
+          const currentVersion=async()=>(await api(vUrl)).data;
+          const currentBuild=async()=>(await api(vUrl+'/build','GET',undefined,true)).data;
+          const phaseInfo=async()=>(await api(vUrl+'/appStoreVersionPhasedRelease','GET',undefined,true)).data;
+          const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+          const editable=['PREPARE_FOR_SUBMISSION','DEVELOPER_REJECTED','REJECTED','METADATA_REJECTED'];
+          const old=v=>'/v1/appStoreVersions/'+id(v.id);
+          const ko="매니저가 지난 영업일 매출을 저장한 뒤 로그인 화면으로 돌아가던 오류를 수정했습니다. 포스 실매출은 할인만 차감하고, 반품은 기록으로 남깁니다. 배달 플랫폼별로 포스 포함 여부를 설정할 수 있으며, 별도 배달매출을 포함한 전체 실매출로 비용 비율을 계산합니다.";
+          const en="Managers stay signed in after saving a previous business day\u2019s sales report. Reports now calculate POS sales after discounts and record returns already included in the POS total. Each store can choose which delivery platforms are included in its POS and use combined sales to calculate cost ratios.";
+          const notesByLocale=l=>l==='ko'||l==='ko-KR'?ko:/^en(-|$)/.test(l)?en:null;
+          const noteTitle='MANEE 1.76 (176.1.5) - iPhone App Review';
+          const notes=noteTitle+'\n'+"A production issue in the previous version 1.75 (175.1.3) was reported on iPhone on December 2, 2026. An authorized manager saving a report for an earlier business date was sent back to the login screen even though the report had been saved. The issue was observed on two consecutive reports and disrupts daily reconciliation for businesses. Steps for 1.75: sign in with a manager account allowed to write sales reports, open the sales calendar, select a previous business day and save a report. Build 176.1.5 keeps the successful report and manager session and leaves the restriction on historical checklists in place. Users can also choose per platform whether delivery sales are included in their POS. This build removes Meta install attribution, its settings entry, and the tracking permission request on iPhone. Existing review account and contact details are provided in their fields.";
+          const must=['contactEmail','contactFirstName','contactLastName','contactPhone','demoAccountName','demoAccountPassword'];
+          const filled=x=>typeof x==='string'&&x.trim().length>0;
+          if(editable.includes(state(target))){
+           ok(vId==='05d220c3-4fc3-430d-8750-16124dd8152f','HELD_VERSION_ID');
+           const existing=await currentBuild();
+           ok(!existing||existing.id===build.id||existing.id==='4c1d1ed3-5739-455b-8252-a982717490a7','DIFFERENT_SELECTED_BUILD');
+           if(existing?.id!==build.id)await api(vUrl+'/relationships/build','PATCH',{data:ref('builds',build.id)});
+           ok((await currentBuild())?.id===build.id,'EXACT_CORRECTED_BUILD_BEFORE_RELEASE_MODE');
+           if(attrs(target).releaseType!=='AFTER_APPROVAL')await api(vUrl,'PATCH',{data:{...ref('appStoreVersions',vId),attributes:{releaseType:'AFTER_APPROVAL'}}});
+           let locales=rows(await api(vUrl+'/appStoreVersionLocalizations?limit=50'));
+           ok(locales.some(l=>attrs(l).locale===attrs(appInfo).primaryLocale),'PRIMARY_LOCALE_MISSING');
+           for(const loc of locales){
+             const label=attrs(loc).locale;
+             const text=notesByLocale(label);
+             if(!text){ok(filled(attrs(loc).whatsNew),'UNEXPECTED_LOCALE_REQUIRES_NOTES');continue;}
+             if(attrs(loc).whatsNew!==text)await api('/v1/appStoreVersionLocalizations/'+id(loc.id),'PATCH',{data:{...ref('appStoreVersionLocalizations',loc.id),attributes:{whatsNew:text}}});
+           }
+           const review=(await api(vUrl+'/appStoreReviewDetail','GET',undefined,true)).data;
+           const prior=(await api(old(previous)+'/appStoreReviewDetail','GET',undefined,true)).data;
+           const a=attrs(review), priorA=attrs(prior);
+           const details={demoAccountRequired:true};
+           for(const field of must){
+             const value=filled(a[field])?a[field]:priorA[field];
+             ok(filled(value),'EXISTING_APP_REVIEW_DETAIL_MISSING_'+field);
+             details[field]=value;
+           }
+           if(filled(a.demoAccountName)&&filled(priorA.demoAccountName)&&!filled(a.demoAccountPassword))ok(a.demoAccountName===priorA.demoAccountName,'DEMO_ACCOUNT_PAIR_MISMATCH');
+           const existingNotes=String(a.notes||priorA.notes||'').trim();
+           const priorMarker='Previously supplied reviewer instructions\n';
+           const preserved=existingNotes.includes(priorMarker)?existingNotes.slice(existingNotes.lastIndexOf(priorMarker)+priorMarker.length).trim():'';
+           const combined=notes+(preserved?'\n\nPreviously supplied reviewer instructions\n'+preserved:'');
+           details.notes=combined.length<=4000?combined:notes;
+           if(review){
+             const changes=Object.fromEntries(Object.entries(details).filter(([k,val])=>val!==a[k]));
+             if(Object.keys(changes).length)await api('/v1/appStoreReviewDetails/'+id(review.id),'PATCH',{data:{...ref('appStoreReviewDetails',review.id),attributes:changes}});
+           }else{
+             await api('/v1/appStoreReviewDetails','POST',{data:{type:'appStoreReviewDetails',attributes:details,relationships:{appStoreVersion:rel('appStoreVersions',vId)}}});
+           }
+          }
+          const [selected,checked,phase,reviewFinal,localeR]=await Promise.all([currentBuild(),currentVersion(),phaseInfo(),api(vUrl+'/appStoreReviewDetail'),api(vUrl+'/appStoreVersionLocalizations?limit=50')]);
+          ok(selected?.id===build.id&&attrs(checked).releaseType==='AFTER_APPROVAL','EXACT_CORRECTED_BUILD_AND_AUTOMATIC_RELEASE');
+          const a=attrs(reviewFinal.data);
+          ok(a.demoAccountRequired&&must.every(k=>filled(a[k]))&&String(a.notes||'').includes(noteTitle),'REVIEW_METADATA');
+          ok(rows(localeR).every(l=>filled(attrs(l).whatsNew)),'WHATS_NEW');
+          if(statusSet.has(state(checked))){
+           summary({app,marketing,build:buildNumber,state:state(checked),release:attrs(checked).releaseType,phased:!!phase,alreadySubmitted:true});
+          }else{
+           ok([...editable,'READY_FOR_REVIEW'].includes(state(checked)),'UNEXPECTED_APP_REVIEW_STATE_'+state(checked));
+           const open=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
+           ok(open.length<=1&&open.every(x=>attrs(x).state==='READY_FOR_REVIEW'),'OTHER_OR_ACTIVE_REVIEW');
+           let submission=open[0];
+           if(!submission)submission=(await api('/v1/reviewSubmissions','POST',{data:{type:'reviewSubmissions',attributes:{platform:'IOS'},relationships:{app:rel('apps',app)}}})).data;
+           const subId=id(submission.id),sUrl='/v1/reviewSubmissions/'+subId;
+           const getItems=async()=>rows(await api(sUrl+'/items?include=appStoreVersion&limit=50'));
+           let items=await getItems();
+           const correct=x=>x.relationships?.appStoreVersion?.data?.id===vId;
+           ok(items.length===0||(items.length===1&&correct(items[0])),'OTHER_REVIEW_ITEMS');
+           if(!items.length){
+             await api('/v1/reviewSubmissionItems','POST',{data:{type:'reviewSubmissionItems',relationships:{reviewSubmission:rel('reviewSubmissions',subId),appStoreVersion:rel('appStoreVersions',vId)}}});
+             items=await getItems();
+           }
+           ok(items.length===1&&correct(items[0]),'EXACT_REVIEW_ITEM');
+           await api(sUrl,'PATCH',{data:{...ref('reviewSubmissions',subId),attributes:{submitted:true}}});
+           for(let attempt=0;attempt<10;attempt++){
+             const [s,v]=await Promise.all([api(sUrl),currentVersion()]);
+             if(['WAITING_FOR_REVIEW','IN_REVIEW','COMPLETE'].includes(attrs(s.data).state)&&statusSet.has(state(v))){
+               ok(attrs(v).releaseType==='AFTER_APPROVAL','RELEASE_CHANGED');
+               summary({app,marketing,build:buildNumber,buildId:build.id,versionId:vId,submissionId:subId,review:attrs(s.data).state,submittedAt:attrs(s.data).submittedDate,versionState:state(v),release:attrs(v).releaseType,phased:!!phase,reviewLoginAndContact:true,whatsNew:true});
+               break;
+             }
+             if(attempt===9)throw Error('APPLE_SUBMISSION_TRANSITION_PENDING');
+             await delay(5000);
+           }
+          }
           NODE
