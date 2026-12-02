@@ -89,6 +89,65 @@ jobs:
           assert hashlib.sha256(data).hexdigest()=='d3930b85a94f7b8dfdab4cc4e34e104a535054abe45a14d816f8f84eb731344e'
           path.write_bytes(data)
           PYFIX
+      - name: Verify final monthly screens and weighted exports for internal build 176.1.2
+        run: |
+          cd "$RUNNER_TEMP/manee-candidate"
+          python3 - <<'PYMARK'
+          import hashlib, pathlib
+          def form(s):
+           s=s.replace('비율 분모는 총매출이에요.','인건비·식자재·전체 지출비율은 월 비용 합계를 월 전체 실매출로 나눠요.').replace('비용비율 분모는 총매출(할인 전). 0매출이면 null.','비용비율은 전체 실매출이 양수인 달에 표시한다.').replace('총매출 - 할인 - 반품. 반품 초과로 음수가 되어도 그대로 반환(숨기지 않음).','버전별로 저장한 금액. 이전 기록의 음수 실매출도 보존한다.')
+           s=s.replace('원 (별도 집계)','원 (플랫폼 입력 합계)').replace('누적 매출</p><p class="team-big">','누적 전체 실매출</p><p class="team-big">')
+           q='const foodV = (expenseFailed||salesFailed) ?'
+           if q in s:
+            s=s.replace(q,"const foodTotal=(state.expenseEntries||[]).filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+(Number(e.amount)||0),0);\n    const monthlyFoodRatio=ManeeSales.ratio(foodTotal,totalSales);\n    "+q).replace('foodRatioVerdict(state.store, expenseRatio);','foodRatioVerdict(state.store, monthlyFoodRatio);')
+            s=s.replace("healthCard('지출비율',expenseRatio,foodV,expenseFailed||salesFailed)","healthCard('식자재비율',monthlyFoodRatio,foodV,expenseFailed||salesFailed)")
+           p="    if(!salesFailed && (totalDiscount>0 || totalRefund>0)) html += "
+           if p in s:
+            a=s.index(p);b=s.index('\n',a)
+            s=s[:a]+s[a:b].replace(p,"    html += ").replace("+'원</strong></div>';", "+'원</strong></div>';")+s[b:]
+            a=s.index('    html += ',s.index('const mini = pct',s.index('function renderMonthlyReport()')));chunk=s[a:s.index("    html += '</div>';",a)]
+            cap=next(x for x in chunk.splitlines() if '<span>매출</span>' in x and 'amountOrFail' in x)
+            full=next(x for x in chunk.splitlines() if '<span>전체 실매출 <small' in x)
+            replacement=cap.replace('<span>매출</span>','<span>포스 총매출</span>').replace("totalSales.toLocaleString()","sales.grossSales.toLocaleString()")
+            replacement+="\n"+cap.replace('<span>매출</span>','<span>추가 배달매출</span>').replace("totalSales.toLocaleString()","sales.additional.toLocaleString()")
+            s=s.replace(cap,replacement)
+            s=s.replace(full, "    "+full.strip().replace("+'원</strong></div>';","+'원</strong>')+'</div>';").replace("</small></span><strong>'+netSales","</small></span>'+amountOrFail(salesFailed, '<strong>'+netSales"))
+            s=s.replace("'<span class=\"d\">매출 합계</span>","'<span class=\"d\">전체 실매출</span>").replace('><span class="d">매출 합계</span>','><span class="d">전체 실매출</span>')
+            s=s.replace("const mini = pct => pct===null ? '' :", "const mini = pct => pct===null ? ' <small>—</small>' :")
+           s=s.replace('["지출비율(%)", expenseRatio]', '["식자재비율(%)",ratioCell(salesCostRatio((state.expenseEntries||[]).filter(e=>[\'food\',\'beverage\'].includes(e.category)).reduce((n,e)=>n+(Number(e.amount)||0),0),totalSales))],["지출비율(%)", expenseRatio]')
+           return s
+          def report(s):
+           anchor='  function validate(closing){'
+           assert s.count(anchor)==1
+           s=s.replace(anchor,'''  function monthlyRatios(r){
+              if(r.overall_net_sales==null)return [];
+              const food=r.expenses.filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+e.amount,0);
+              const withRatio=(label,amount)=>[label,amount==null||r.overall_net_sales<=0?'—':amount/r.overall_net_sales*100];
+              return [withRatio('인건비율',r.net_payroll),withRatio('식자재비율',food),withRatio('전체 지출비율',r.expenses_total)];
+            }
+          '''+anchor)
+           s=s.replace("['지출 기준 예상 수익',r.profit],[],['영업 보고 일수'", "['지출 기준 예상 수익',r.profit],...monthlyRatios(r),[],['영업 보고 일수'")
+           s=s.replace('moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10]', 'moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10,11,12,13]')
+           s=s.replace('if(numeric)cell.z=money?', '''if(numeric)cell.z=summary&&['인건비율','식자재비율','전체 지출비율'].includes(row[0])?'0.0"%"':money?''')
+           s=s.replace("    paragraph('실매출 - 지출", """    if(r.overall_net_sales!=null)paragraph(monthlyRatios(r).map(([label,v])=>label+' '+(typeof v==='number'?v.toFixed(1)+'%':v)).join('  ·  '),9,green);
+              paragraph('실매출 - 지출""")
+           return s
+          hashes={'mobile/www/index.html': ['68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885', 'ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c'], 'mobile/www/report-assets/monthly-report.js': ['db0fa3148b514fe9a213f19db0a51edf56166681563bcc73d9e93150f6cb67a5', '98a229496b316dc0f2b0b2674fd88875dbd25a9e9ca4f219ee706094fd3fc287'], 'mobile/ios/App/App/public/index.html': ['68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885', 'ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c'], 'mobile/ios/App/App/public/report-assets/monthly-report.js': ['db0fa3148b514fe9a213f19db0a51edf56166681563bcc73d9e93150f6cb67a5', '98a229496b316dc0f2b0b2674fd88875dbd25a9e9ca4f219ee706094fd3fc287'], 'release/build.sh': ['430926bd8d32a1a94b4ed8b1e9665d8aa84535701d582e3462ff015d80618a92', 'd536320249135b8ffe513f78bcfa12a10e0c9641c69b06a9b16a8b66e6887752'], 'release/existing.mjs': ['c6109ebeda5a4c1003f9cdc97556fd998c1bc37c5cd053f3137d426fdd15eb94', 'a723170c34ff6ed17521fb07f47ec5e7f6c6c402147e260c6762d8c620d78f6e'], 'release/connect-testflight.mjs': ['56b8498da02954228d3e0b55dd883d06a818cdf04707ba49f6ae5b0ce403e5ef', 'e06bdd753ff62d4a355558f3e0517b43374feb3ed5d2cfb3339ef48b59659858'], 'mobile/scripts/verify-ios176.mjs': ['16a13918bcf4e74d3ce33b3b5816fbd1b6ee3016266ff5a7afea38b103dfa7fc', '76d2fc413ba22a6136d2a356b923b2e2e981682eff8bc6c2fec1b5cd5e7192f6'], 'mobile/ios/App/App.xcodeproj/project.pbxproj': ['d57e5f0d15f7bb8ae7a4c67f5e8332fbdf25637c97657d4b3bd9b8c8c0ceb5a3', '2a008f6a9ac924316aa7a3c49eba90165f5f65b5aad5af12c049a132932602fd'], 'mobile/www/build-info.json': ['3b437b1e97b9377cdc182c21be1bbedd5f926c6670d418cdc16ee4ff14f01faa', 'f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6'], 'mobile/ios/App/App/public/build-info.json': ['3b437b1e97b9377cdc182c21be1bbedd5f926c6670d418cdc16ee4ff14f01faa', 'f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6']}
+          for name,(original,expected) in hashes.items():
+              path=pathlib.Path(name)
+              raw=path.read_bytes()
+              assert hashlib.sha256(raw).hexdigest()==original,name
+              source=raw.decode('utf8')
+              if name.endswith('/index.html'):
+                  updated=form(source)
+              elif name.endswith('/monthly-report.js'):
+                  updated=report(source)
+              else:
+                  updated=source.replace('176.1.1','176.1.2')
+              data=updated.encode('utf8')
+              assert hashlib.sha256(data).hexdigest()==expected,name
+              path.write_bytes(data)
+          PYMARK
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -144,7 +203,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is True and options['destination']=='export'
           print('Apple export options verified for internal TestFlight only.')
           PY
-      - name: Archive, export and verify signed internal-only build 176.1.1
+      - name: Archive, export and verify signed internal-only build 176.1.2
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
