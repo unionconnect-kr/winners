@@ -1,4 +1,4 @@
-name: MANEE iOS 1.76 App Store eligible build
+name: MANEE iOS 1.76 corrected App Store build without install tracking
 on:
   push:
     branches: [codex/ios-175-internal-20261202]
@@ -253,6 +253,68 @@ jobs:
               ('synchronized internal iPhone assets','synchronized production iPhone assets',1)])
           print('Production environment, signed store upload guards and verified 1.76 (176.1.4) release inputs prepared.')
           PYSTORE
+      - name: Remove install attribution and advertising permission in 176.1.5
+        run: |
+          cd "$RUNNER_TEMP/manee-candidate"
+          python3 - <<'REMOVE_MEASUREMENT'
+          import re
+
+          def remove_measurement_ui(source):
+              pattern = r"  function installMeasurementSettingsButton\(\)\{.*?^  \}\);\n"
+              source, count = re.subn(pattern, "", source, count=1, flags=re.M | re.S)
+              assert count == 1
+              source = source.replace("+installMeasurementSettingsButton()", "").replace("    html+=installMeasurementSettingsButton();\n", "")
+              assert not any(text in source for text in ("installMeasurementSettingsButton", "ManeeInstallMeasurement", "data-install-settings", "광고 설치 측정"))
+              return source
+
+          from pathlib import Path
+          import json, re, plistlib
+
+          def edit(filename, transform):
+              path=Path(filename)
+              before=path.read_text()
+              after=transform(before)
+              assert before!=after,filename
+              path.write_text(after)
+
+          for assets in ['mobile/www','mobile/ios/App/App/public']:
+              edit(assets+'/index.html',remove_measurement_ui)
+              edit(assets+'/build-info.json',lambda s:s.replace('176.1.4','176.1.5'))
+          app='mobile/ios/App/App/'
+          def app_delegate(s):
+              assert s.count('import AppTrackingTransparency')==1 and s.rstrip().endswith('}')
+              suffix=s[s.index('import AppTrackingTransparency'):]
+              assert suffix.count('class ')==1 and 'class ManeeMeasurementSettingsPlugin:' in suffix and suffix.count('enum ')==1
+              return s.split('import AppTrackingTransparency')[0].replace('        bridge?.registerPluginInstance(ManeeMeasurementSettingsPlugin())\n','').rstrip()+'\n'
+          edit(app+'AppDelegate.swift',app_delegate)
+          edit(app+'SceneDelegate.swift',lambda s:re.sub(r'    func sceneDidBecomeActive\(_ scene: UIScene\) \{\n        DispatchQueue.main.async \{ ManeeInstallMeasurement.foreground\(\) \}\n    \}\n\n','',s))
+          edit('mobile/ios/App/CapApp-SPM/Package.swift',lambda s:''.join(l for l in s.splitlines(True) if 'facebook-ios-sdk' not in l))
+          edit('mobile/ios/App/App.xcodeproj/project.pbxproj',lambda s:''.join(l for l in s.splitlines(True) if 'MANEE_META_CLIENT_TOKEN' not in l).replace('176.1.4','176.1.5'))
+          edit(app+'Info.plist',lambda s:''.join(l for l in s.splitlines(True) if not any(k in l for k in ('<key>Facebook','<key>FBSDK','<key>NSUserTrackingUsageDescription'))))
+          assert 'CFBundleIdentifier' in plistlib.loads(Path(app+'Info.plist').read_bytes())
+          edit('release/existing.mjs',lambda s:s.replace('176.1.4','176.1.5'))
+          def archive(s):
+              s=''.join(l for l in s.splitlines(True) if not any(token in l for token in ("info.get('Facebook","info.get('FBSDK","info.get('NSUserTrackingUsageDescription")))
+              anchor='    meta=json.loads'
+              assert s.count(anchor)==1
+              return s.replace('176.1.4','176.1.5').replace(anchor,"""    assert not any(k.startswith(('Facebook','FBSDK','SKAdNetwork')) or k=='NSUserTrackingUsageDescription' for k in info)
+              assert not any('FBSDK' in name or 'FacebookCore' in name for name in archive.namelist())
+              binary=archive.read(app+info['CFBundleExecutable'])
+              assert all(x not in binary for x in [b'FBSDKCoreKit',b'ManeeInstallMeasurement',b'ATTrackingManager',b'requestTrackingAuthorization'])
+              for privacy_file in [n for n in archive.namelist() if n.endswith('PrivacyInfo.xcprivacy')]:
+                  privacy=plistlib.loads(archive.read(privacy_file))
+                  assert not privacy.get('NSPrivacyTracking') and not privacy.get('NSPrivacyTrackingDomains')
+          """+anchor)
+          edit('release/build.sh',archive)
+          def verify(s):
+              start=s.index("for(const key of ['NSUserTrackingUsageDescription'")
+              end=s.index("assert.ok(html.includes('changeAuthChecklist')",start)
+              return (s[:start]+"""for (const trigger of ['NSUserTrackingUsageDescription','FacebookAppID','FBSDK','AppTrackingTransparency','requestTrackingAuthorization','ManeeInstallMeasurement','facebook-ios-sdk','installMeasurementSettingsButton','data-install-settings','광고 설치 측정']) {
+            assert.ok(![plist, app, scene, pkg, html].some(source => source.includes(trigger)), 'Unexpected measurement reference: '+trigger);
+          }
+          """+s[end:]).replace('176.1.4','176.1.5').replace('consent settings','removal of install measurement')
+          edit('mobile/scripts/verify-ios176.mjs',verify)
+          REMOVE_MEASUREMENT
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -308,7 +370,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is False and options['destination']=='export'
           print('Apple export options verified for App Store eligibility.')
           PY
-      - name: Archive, export and verify signed App Store eligible build 176.1.4
+      - name: Archive, export and verify signed App Store eligible build 176.1.5
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
@@ -337,7 +399,7 @@ jobs:
           node --input-type=module <<'JS'
           import {makeToken} from './check-apple-connection.mjs';
           import {appendFileSync} from 'node:fs';
-          const path='/v1/builds?filter[app]=6820833544&filter[version]=176.1.4&limit=2';
+          const path='/v1/builds?filter[app]=6820833544&filter[version]=176.1.5&limit=2';
           for(let i=0;i<65;i++){
             const res=await fetch('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+makeToken(process.env)},redirect:'error',signal:AbortSignal.timeout(20000)});
             if(!res.ok)throw Error('App Store lookup returned HTTP '+res.status);
@@ -345,8 +407,8 @@ jobs:
             if(data?.length>1)throw Error('More than one matching build');
             const b=data?.[0]?.attributes;
             if(b&&b.processingState!=='PROCESSING'){
-              if(b.version!=='176.1.4'||b.processingState!=='VALID'||b.expired||b.buildAudienceType!=='APP_STORE_ELIGIBLE')throw Error('Build did not become eligible for App Review');
-              const line='MANEE iOS 1.76 (176.1.4) VALID APP_STORE_ELIGIBLE';
+              if(b.version!=='176.1.5'||b.processingState!=='VALID'||b.expired||b.buildAudienceType!=='APP_STORE_ELIGIBLE')throw Error('Build did not become eligible for App Review');
+              const line='MANEE iOS 1.76 (176.1.5) VALID APP_STORE_ELIGIBLE';
               console.log(line);appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');break;
             }
             if(i===64)throw Error('Apple is still processing the build');
