@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - name: Check the prepared iPhone store listing and add the version to a review draft
+      - name: Submit the exact store-eligible iPhone build for review with manual release
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -154,8 +154,16 @@ jobs:
              items=await getItems();
            }
            ok(items.length===1&&correct(items[0]),'EXACT_REVIEW_ITEM');
-           const prepared=(await api(sUrl)).data;
-           ok(attrs(prepared).state==='READY_FOR_REVIEW','DRAFT_REVIEW_NOT_READY');
-           summary({app,marketing,build:buildNumber,buildId:build.id,versionId:vId,submissionId:subId,review:attrs(prepared).state,release:attrs(checked).releaseType,submitted:false});
+           await api(sUrl,'PATCH',{data:{...ref('reviewSubmissions',subId),attributes:{submitted:true}}});
+           for(let attempt=0;attempt<10;attempt++){
+             const [s,v]=await Promise.all([api(sUrl),currentVersion()]);
+             if(['WAITING_FOR_REVIEW','IN_REVIEW','COMPLETE'].includes(attrs(s.data).state)&&statusSet.has(state(v))){
+               ok(attrs(v).releaseType==='MANUAL','RELEASE_CHANGED');
+               summary({app,marketing,build:buildNumber,buildId:build.id,versionId:vId,submissionId:subId,review:attrs(s.data).state,submittedAt:attrs(s.data).submittedDate,versionState:state(v),release:attrs(v).releaseType,phased:!!phase,reviewLoginAndContact:true,whatsNew:true});
+               break;
+             }
+             if(attempt===9)throw Error('APPLE_SUBMISSION_TRANSITION_PENDING');
+             await delay(5000);
+           }
           }
           NODE
