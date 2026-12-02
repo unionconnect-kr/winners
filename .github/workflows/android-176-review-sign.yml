@@ -1,4 +1,4 @@
-name: Sign MANEE 1.76 production review bundle
+name: Sign MANEE 1.77 production review bundle
 
 on:
   push:
@@ -17,10 +17,10 @@ jobs:
     permissions:
       contents: write
     env:
-      INPUT_HASH: 4074eec0928d1bd170415a83fa2706bdd914364a297c8a83be9824a581b6226f
-      INPUT_SIZE: "7642363"
-      INPUT_NAME: MANEE-1.76-code81-input.aab
-      OUTPUT_NAME: MANEE-1.76-code81-upload-signed.aab
+      INPUT_HASH: 60271bab070d31f9d0d88338554c36f5d5ac9fa5b394d2fb6ea90a534d4e3d58
+      INPUT_SIZE: "7236200"
+      INPUT_NAME: MANEE-1.77-code82-input.aab
+      OUTPUT_NAME: MANEE-1.77-code82-upload-signed.aab
       RELEASE_TAG: manee-176-code81-review-private-draft
       UPLOAD_CERT: 5a6453520eff849365705342f563d6d55902a0047a6900cc70b977603cea9040
     steps:
@@ -61,13 +61,16 @@ jobs:
           with zipfile.ZipFile('input.aab') as z:
               assert z.testzip() is None and 'base/dex/classes.dex' in z.namelist()
               info=json.loads(z.read('base/assets/public/build-info.json'))
-              assert (info['releaseVersion'],info['versionCode'],info['environment'],info['releasePurpose'],info['androidPushProjectId'])==('1.76',81,'production','store-update','manee-production-3eafa')
-              assert hashlib.sha256(z.read('base/assets/public/index.html')).hexdigest()=='e9c397c31e050e6401b760fece4a0bef3c744a1aaf02821d9c7d0d828a6c9eb9'
+              assert (info['releaseVersion'],info['versionCode'],info['environment'],info['releasePurpose'],info['androidPushProjectId'])==('1.77',82,'production','store-update','manee-production-3eafa')
+              assert hashlib.sha256(z.read('base/assets/public/index.html')).hexdigest()=='f4cf57a7c65097a5cb367b1a94ffac05e2dd68556163247b54dd5af852289996'
               assert info['projectRef']=='bhwuuxcrzxespkjlmqxr' and info['pushEnabled'] and info['billingEnabled']
               assert info['servicesOrigin']=='https://winners-staffapp.netlify.app'
               html=z.read('base/assets/public/index.html')
               assert b'staging-services-disabled.invalid' not in html and b':-webkit-autofill' in html
-              assert b'com.facebook' in z.read('base/manifest/AndroidManifest.xml')
+              assert b'com.facebook' not in z.read('base/manifest/AndroidManifest.xml') and b'ManeeInstallMeasurement' not in html
+              for n in z.namelist():
+                  if n.endswith('.dex'):
+                      assert b'Lcom/facebook/appevents/' not in z.read(n) and b'ManeeInstallService' not in z.read(n)
           PY
 
       - name: Sign using the company upload certificate
