@@ -4,6 +4,16 @@
   const disclaimer=['이 보고서는 입력된 매출·지출, 인건비·고정비를 기준으로 계산한 참고자료입니다.','입력 누락, 재고 및 비용 반영 시점 등에 따라 실제 순이익과 차이가 날 수 있습니다.'];
   const won=n=>n===null||n===undefined?'계산 보류':(Number(n)===0?0:Number(n)).toLocaleString('ko-KR')+'원';
   const category=e=>categories[e.category]||'미분류';
+  function reportSalesRows(r){
+    if(r.overall_net_sales==null)return [['총매출 (기존 기준)',r.gross_sales],['할인',r.discount],['반품',r.refund],['실매출 (기존 기준)',r.net_sales]];
+    return [['포스 총매출',r.gross_sales],['할인',r.discount],['반품 (기록용)',r.refund],['포스 실매출 · 기존 보고일은 저장값',r.pos_net_sales],['추가 배달매출',r.additional_delivery_sales],['전체 실매출',r.overall_net_sales]];
+  }
+  function monthlyRatios(r){
+    if(r.overall_net_sales==null)return [];
+    const food=r.expenses.filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+e.amount,0);
+    const withRatio=(label,amount)=>[label,amount==null||r.overall_net_sales<=0?'—':amount/r.overall_net_sales*100];
+    return [withRatio('인건비율',r.net_payroll),withRatio('식자재비율',food),withRatio('전체 지출비율',r.expenses_total)];
+  }
   function validate(closing){
     const r=closing?.snapshot,draft=closing?.status==='provisional';
     if(!r||r.invalid_sales_count||(!draft&&(r.profit===null||r.payroll_status?.unknown_count||r.payroll_status?.estimated_count)))throw Error('Report has unconfirmed inputs');
@@ -13,7 +23,14 @@
     }
     if(!Array.isArray(r.expenses)||!Array.isArray(r.fixed)||!Array.isArray(r.sales))throw Error('Report details missing');
     if(r.expenses.some(e=>!Number.isSafeInteger(e.amount))||r.fixed.some(e=>!Number.isSafeInteger(e.amount)))throw Error('Invalid detail amount');
-    if(r.gross_sales-r.discount-r.refund!==r.net_sales||(r.net_payroll===null?r.profit!==null:r.net_sales-r.net_payroll-r.expenses_total-r.fixed_total!==r.profit))throw Error('Report totals do not reconcile');
+    const modern=r.overall_net_sales!=null;
+    if(modern){
+      if(!Number.isSafeInteger(r.pos_net_sales)||!Number.isSafeInteger(r.additional_delivery_sales)||r.net_sales!==r.overall_net_sales||r.net_sales!==r.pos_net_sales+r.additional_delivery_sales)throw Error('Invalid overall revenue');
+      if(r.sales.some(d=>!Number.isSafeInteger(d.pos_net)||!Number.isSafeInteger(d.net)||![1,2].includes(d.sales_calc_version)||
+        (d.sales_calc_version===2?(!Number.isSafeInteger(d.additional_delivery_sales)||d.gross-d.discount!==d.pos_net||d.net!==d.pos_net+d.additional_delivery_sales):d.net!==d.pos_net))||
+        r.sales.reduce((a,d)=>a+d.net,0)!==r.net_sales||r.sales.reduce((a,d)=>a+d.pos_net,0)!==r.pos_net_sales)throw Error('Invalid daily revenue');
+    }
+    if((!modern&&r.gross_sales-r.discount-r.refund!==r.net_sales)||(r.net_payroll===null?r.profit!==null:r.net_sales-r.net_payroll-r.expenses_total-r.fixed_total!==r.profit))throw Error('Report totals do not reconcile');
     if(r.expenses.reduce((s,e)=>s+e.amount,0)!==r.expenses_total||r.fixed.reduce((s,e)=>s+e.amount,0)!==r.fixed_total)throw Error('Report details do not reconcile');
     if(r.sales.reduce((s,e)=>s+e.gross,0)!==r.gross_sales||r.sales.reduce((s,e)=>s+(e.discount||0),0)!==r.discount||r.sales.reduce((s,e)=>s+(e.refund||0),0)!==r.refund)throw Error('Sales detail does not reconcile');
     return r;
@@ -30,11 +47,11 @@
   }
   function summaryRows(closing){
     const r=validate(closing),g=groupExpenses(r.expenses);
-    return [['매니 월간 보고서',r.store_name],['귀속 월',r.month_key],['상태',closing.status==='provisional'?'잠정 보고서':'마감 버전 '+closing.revision],['기준 시각',closing.closed_at||r.generated_at],[],['항목','금액'],['총매출',r.gross_sales],['할인',r.discount],['반품',r.refund],['실매출',r.net_sales],['세후급여 · 가불 포함',r.net_payroll],['지출',r.expenses_total],['미분류 지출 (지출 합계에 포함)',g.uncategorized],['고정비',r.fixed_total],['지출 기준 예상 수익',r.profit],[],['영업 보고 일수',r.operating_days],['미입력 영업일',r.missing_sales_days||0],['급여 추정 인원',r.payroll_status?.estimated_count||0],['급여 계산 보류 인원',r.payroll_status?.unknown_count||0],['비용 확인',r.cost_review_complete?'확인 완료':'추가 확인 필요'],[],['계산 기준','실매출 - 세후급여 - 지출 - 고정비'],['가불','전체 세후급여에 포함. 남은 지급액에서만 차감'],['집계 기준','날짜별·거래처별 내역은 같은 지출을 재정리한 것이며 중복 합산하지 않습니다.'],...disclaimer.map(s=>['안내',s])];
+    return [['매니 월간 보고서',r.store_name],['귀속 월',r.month_key],['상태',closing.status==='provisional'?'잠정 보고서':'마감 버전 '+closing.revision],['기준 시각',closing.closed_at||r.generated_at],[],['항목','금액'],...reportSalesRows(r),['세후급여 · 가불 포함',r.net_payroll],['지출',r.expenses_total],['미분류 지출 (지출 합계에 포함)',g.uncategorized],['고정비',r.fixed_total],['지출 기준 예상 수익',r.profit],...monthlyRatios(r),[],['영업 보고 일수',r.operating_days],['미입력 영업일',r.missing_sales_days||0],['급여 추정 인원',r.payroll_status?.estimated_count||0],['급여 계산 보류 인원',r.payroll_status?.unknown_count||0],['비용 확인',r.cost_review_complete?'확인 완료':'추가 확인 필요'],[],['계산 기준','실매출 - 세후급여 - 지출 - 고정비'],['가불','전체 세후급여에 포함. 남은 지급액에서만 차감'],['집계 기준','날짜별·거래처별 내역은 같은 지출을 재정리한 것이며 중복 합산하지 않습니다.'],...disclaimer.map(s=>['안내',s])];
   }
   function excelRows(closing){
     const r=validate(closing),g=groupExpenses(r.expenses);
-    return {summary:summaryRows(closing),sales:[['날짜','총매출','할인','반품','실매출','카드','현금','기타 결제','배민','쿠팡','요기요'],...r.sales.map(d=>[d.date,d.gross,d.discount,d.refund,d.net,d.card,d.cash,d.emoney,d.delivery_baemin,d.delivery_coupang,d.delivery_yogiyo])],expenses:[['날짜','거래처','분류','금액','내용'],...g.days.flatMap(d=>d.entries.map(e=>[e.date,e.description||'',category(e),e.amount,e.memo||'']))],daily:[['날짜','건수','합계'],...g.days.map(d=>[d.date,d.entries.length,d.amount])],vendors:[['거래처','건수','첫 지출일','마지막 지출일','합계'],...g.vendors.map(v=>[v.name,v.count,v.first,v.last,v.amount])],fixed:[['고정비','금액'],...r.fixed.map(e=>[e.name,e.amount])]};
+    return {summary:summaryRows(closing),sales:[['날짜','포스 총매출','할인','반품','포스 실매출 / 기존 저장값','추가 배달','전체 실매출 / 기존 저장값','카드','현금','전자화폐','포스 내 배달 별도 결제','배민','쿠팡이츠','요기요','계산 기준'],...r.sales.map(d=>[d.date,d.gross,d.discount,d.refund,d.pos_net??d.net,d.additional_delivery_sales??null,d.net,d.card,d.cash,d.emoney,d.pos_delivery_tender??null,d.delivery_baemin,d.delivery_coupang,d.delivery_yogiyo,d.sales_calc_version===2?'포스+별도 배달':'기존 기록'])],expenses:[['날짜','거래처','분류','금액','내용'],...g.days.flatMap(d=>d.entries.map(e=>[e.date,e.description||'',category(e),e.amount,e.memo||'']))],daily:[['날짜','건수','합계'],...g.days.map(d=>[d.date,d.entries.length,d.amount])],vendors:[['거래처','건수','첫 지출일','마지막 지출일','합계'],...g.vendors.map(v=>[v.name,v.count,v.first,v.last,v.amount])],fixed:[['고정비','금액'],...r.fixed.map(e=>[e.name,e.amount])]};
   }
   function reportTime(value){
     const date=new Date(value);
@@ -48,7 +65,7 @@
     data.summary=data.summary.map(row=>row[0]==='기준 시각'?[row[0],reportTime(row[1])]:row.map(v=>v===null?'계산 보류':v));
     const specs=[
       ['summary','월말 요약',[36,58]],
-      ['sales','일별 매출',[16,...Array(10).fill(20)]],
+      ['sales','일별 매출',[16,...Array(14).fill(20)]],
       ['expenses','지출 상세',[16,30,20,20,56]],
       ['daily','날짜별 합계',[16,12,20]],
       ['vendors','거래처별 합계',[32,12,16,16,20]],
@@ -56,7 +73,7 @@
     ];
     const moneyFormat='#,##0"원";[Red]-#,##0"원";0"원"';
     const countLabels={'영업 보고 일수':'일','미입력 영업일':'일','급여 추정 인원':'명','급여 계산 보류 인원':'명'};
-    const moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10],expenses:[3],daily:[2],vendors:[4],fixed:[1]};
+    const moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10,11,12,13],expenses:[3],daily:[2],vendors:[4],fixed:[1]};
     const ink='243B32',green='0F3D2E',light='EAF3ED',line='DDE5DF';
     const displayWidth=text=>Array.from(text).reduce((n,ch)=>n+(ch.codePointAt(0)>255?2:1),0);
     for(const [key,name,widths] of specs){
@@ -73,7 +90,7 @@
           const addr=XLSX.utils.encode_cell({r,c}),cell=ws[addr];if(!cell)continue;
           const numeric=cell.t==='n';
           const money=numeric&&(summary?!countLabels[row[0]]:moneyColumns[key].includes(c));
-          if(numeric)cell.z=money?moneyFormat:summary?'0"'+countLabels[row[0]]+'"':row[c]===0?'0':'#,##0';
+          if(numeric)cell.z=summary&&['인건비율','식자재비율','전체 지출비율'].includes(row[0])?'0.0"%"':money?moneyFormat:summary?'0"'+countLabels[row[0]]+'"':row[c]===0?'0':'#,##0';
           cell.s={
             font:{name:'맑은 고딕',sz:header?12:11,bold:header||profit||emphasized,color:{rgb:header?'FFFFFF':profit?green:note?'52655B':ink}},
             fill:{patternType:'solid',fgColor:{rgb:header?green:profit?'DCECE1':emphasized?light:summary&&c===0?'F2F6F3':r%2===0&&!summary?'F5F8F5':'FFFFFF'}},
@@ -114,13 +131,14 @@
     next('월간 매출·지출 보고서');
     text(closing.status==='provisional'?'잠정 보고서 · 입력된 자료 기준':'마감 보고서 · 버전 '+closing.revision,34,y,10,green);y-=33;
     text('지출 기준 예상 수익',34,y,12,green);right(won(r.profit),y-6,26,ink);y-=45;rule(y);y-=25;
-    for(const [label,value] of [['총매출',r.gross_sales],['할인·반품',-(r.discount+r.refund)],['실매출',r.net_sales]])amount(label,value,'월간 매출·지출 보고서');
+    for(const [label,value] of reportSalesRows(r))amount(label,value,'월간 매출·지출 보고서');
     band('비용 구성 · 항목별 합계','월간 매출·지출 보고서');
     for(const [label,value] of g.categories.filter(([label])=>label!=='미분류'))amount(label,value,'월간 매출·지출 보고서');
     amount('미분류 지출 · 합계에 포함',g.uncategorized,'월간 매출·지출 보고서');
     amount('인건비 · 세후급여 (가불 포함)',r.net_payroll,'월간 매출·지출 보고서');
     amount('고정비',r.fixed_total,'월간 매출·지출 보고서');
     amount('전체 비용',r.net_payroll===null?null:r.expenses_total+r.net_payroll+r.fixed_total,'월간 매출·지출 보고서');
+    if(r.overall_net_sales!=null)paragraph(monthlyRatios(r).map(([label,v])=>label+' '+(typeof v==='number'?v.toFixed(1)+'%':v)).join('  ·  '),9,green);
     paragraph('실매출 - 지출 - 인건비 - 고정비 = 지출 기준 예상 수익',9,green);
     paragraph('매출보고 '+r.operating_days+'일 · 미입력 영업일 '+(r.missing_sales_days||0)+'일 · 급여 추정 '+(r.payroll_status?.estimated_count||0)+'명 · 급여 계산 보류 '+(r.payroll_status?.unknown_count||0)+'명',8);
     paragraph(r.cost_review_complete?'비용 확인 완료 · 미분류 금액도 합계에 포함됩니다.':'비용 확인 전 · 입력되지 않은 비용은 합계에 반영되지 않았습니다. 미분류 금액은 포함됩니다.',8);

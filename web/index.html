@@ -384,6 +384,65 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 <div class="toast" id="toast"></div>
 
 <script>
+/* Shared by the daily sales form, reports and exports. Persisted amounts are KRW. */
+(function (root) {
+  'use strict';
+  const platforms = Object.freeze([
+    ['baemin', 'deliveryBaemin', 'delivery_baemin', '배민'],
+    ['coupang', 'deliveryCoupang', 'delivery_coupang', '쿠팡이츠'],
+    ['yogiyo', 'deliveryYogiyo', 'delivery_yogiyo', '요기요']
+  ]);
+  const money = value => Number(value === '' || value == null ? 0 : value);
+  function validModes(modes) {
+    return !!modes && platforms.every(([key]) => modes[key] === 'included' || modes[key] === 'separate');
+  }
+  function calculate(draft, modes) {
+    const posNet = money(draft.totalSales) - money(draft.discount);
+    let separate = 0, included = 0, needsModes = false;
+    for (const [key, field] of platforms) {
+      const amount = money(draft[field]);
+      if (modes?.[key] === 'separate') separate += amount;
+      else if (modes?.[key] === 'included') included += amount;
+      else if (amount !== 0) needsModes = true;
+    }
+    if ((separate || included) && !validModes(modes)) needsModes = true;
+    return { posNet, separate, included, overall: needsModes ? null : posNet + separate, needsModes };
+  }
+  function validate(draft, modes) {
+    const keys = ['totalSales','discount','refund','cashSales','cardSales','emoneySales','posDeliveryTender',...platforms.map(p=>p[1])];
+    for (const key of keys) {
+      const n=money(draft[key]);
+      if (!Number.isSafeInteger(n) || n<0 || n>2147483647) return '매출과 결제 금액은 0원 이상의 정수로 입력해 주세요.';
+    }
+    const values=calculate(draft,modes);
+    if (values.needsModes) return '매장별 배달 합산 설정에서 세 플랫폼의 포스 포함 여부를 확인해 주세요.';
+    if (values.posNet<0) return '할인이 포스 총매출보다 커요. 정산표를 확인해 주세요.';
+    const tender=money(draft.posDeliveryTender);
+    if (tender>values.included) return '별도 결제수단으로 적은 금액이 포스에 포함된 배달매출보다 커요.';
+    const paid=money(draft.cashSales)+money(draft.cardSales)+money(draft.emoneySales)+tender;
+    return paid===values.posNet ? '' : '포스 실매출과 결제수단 합계가 '+Math.abs(values.posNet-paid).toLocaleString('ko-KR')+'원 차이 나요.';
+  }
+  function recorded(row) {
+    const version=Number(row.salesCalcVersion??row.sales_calc_version??1);
+    const net=row.netSales??row.net_sales;
+    if (version===2) {
+      const overall=row.overallNetSales??row.overall_net_sales;
+      if(overall==null) return null;
+      return money(overall);
+    }
+    // Old reports used more than one POS convention. Always respect their stored net.
+    return net==null ? null : money(net);
+  }
+  function ratio(cost, revenue) {
+    return Number.isFinite(cost) && Number.isFinite(revenue) && revenue>0 ? cost/revenue*100 : null;
+  }
+  const api=Object.freeze({platforms,validModes,calculate,validate,recorded,ratio});
+  root.ManeeSales=api;
+  if(typeof module==='object' && module.exports)module.exports=api;
+})(typeof window==='object' ? window : globalThis);
+
+</script>
+<script>
 (function(){
   // BEGIN MANEE_ENVIRONMENT
   const MANEE_CONFIG = window.MANEE_CONFIG;
@@ -1344,7 +1403,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     html += '<div class="s-card">';
     html += '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">'+labelWithIcon('chart','이번 달 매장 요약')+'</div>';
     html += '<p class="s-main">'+sum.salesSum.toLocaleString()+'원</p>';
-    html += '<p class="crew-code-hint" style="margin-top:2px;">배달매출 '+sum.deliverySum.toLocaleString()+'원 (별도 집계)</p>';
+    html += '<p class="crew-code-hint" style="margin-top:2px;">배달매출 '+sum.deliverySum.toLocaleString()+'원 (플랫폼 입력 합계)</p>';
     html += '<div style="display:flex;gap:14px;margin-top:10px;flex-wrap:wrap;">';
     html += '<div style="flex:1;min-width:70px;"><div style="font-size:11px;color:var(--ink-soft);">인건비율</div><div style="font-weight:700;font-size:13.5px;margin-top:2px;color:'+ratioColor+';">'+(sum.laborRatio===null?'—':sum.laborRatio.toFixed(1)+'%')+'</div>'+(laborV.state==="unknown"?'<div class="labor-limit-unknown" style="font-size:10.5px;color:var(--ink-soft);margin-top:1px;">'+FOOD_LIMIT_UNKNOWN_TEXT+'</div>':'')+'</div>';
     html += '<div style="flex:1;min-width:70px;"><div style="font-size:11px;color:var(--ink-soft);">지출비율</div><div style="font-weight:700;font-size:13.5px;margin-top:2px;color:'+foodColor+';">'+(sum.expenseRatio===null?'—':sum.expenseRatio.toFixed(1)+'%')+'</div>'+(foodNote?'<div class="food-limit-unknown" style="font-size:10.5px;color:var(--ink-soft);margin-top:1px;">'+foodNote+'</div>':'')+'</div>';
@@ -1355,7 +1414,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   function computeMyStoreSummary(){
     const y = state.monthYear, m = state.monthNum;
     const sales = summarizeSalesFigures(state.salesReports);
-    const salesSum = sales.grossSales, deliverySum = sales.delivery;
+    const salesSum = sales.overallNetSales, deliverySum = sales.delivery;
     const salesInvalid = sales.invalid.length>0;
     const payroll=summarizeNetPayroll(state.crew,state.attendance,state.payAdjustments,state.monthlyPayrolls,y,m);
     const laborPay=payroll.netPay,failed=state.reportDataFailed||new Set();
@@ -1581,7 +1640,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
   function staffErrorMessage(error){
     if(error && error.code==='P4402') return '매장 이용권이 만료되어 출퇴근과 업무 입력이 제한됩니다. 사장님께 구독 확인을 요청해 주세요. 기존 기록은 조회할 수 있어요.';
-    if(error && error.code==='42501') return '접근 권한을 다시 확인해 주세요. 로그인이 필요하거나 매장 연결이 해제됐을 수 있어요.';
+    if(error && error.code==='42501') return '이 작업을 수행할 권한이 없어요.';
     const message=String(error && error.message || '');
     if(message.includes('Store location')) return '사장님이 매장 위치를 설정한 뒤 출퇴근을 기록할 수 있어요.';
     if(message.includes('Outside attendance')) return '매장 100m 안에서 다시 시도해 주세요.';
@@ -1669,7 +1728,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       await Promise.all(tasks);
       if(!alive()) return;
       state.loading=false; render();
-    }catch(e){ if(!alive()) return; clearStaffAuthView(); render(); throw e; }
+    }catch(e){ if(!alive()) return; state.loading=false; await checkBusinessAccess(e); if(alive())render(); throw e; }
   }
   function applyStaffAttendance(r){
     const value={id:r.id,date:r.date,crewId:r.crew_id,checkInExact:r.check_in,checkOutExact:r.check_out,checkIn:(r.check_in||'').slice(0,5),checkOut:r.check_out?r.check_out.slice(0,5):null,
@@ -1721,7 +1780,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       const record=applyStaffAttendance(saved);
       if(direction==='out') state.attConfirmPrompt={attId:record.id,checkIn:record.checkIn,checkOut:record.checkOut,editing:false};
       render(); showToast(direction==='in'?'출근 처리됐어요':'퇴근 처리됐어요');
-    }catch(e){ if(!alive())return;if(e.code==='42501'){ clearStaffAuthView(); render(); } showToast(staffErrorMessage(e)); }
+    }catch(e){ if(!alive())return;void checkBusinessAccess(e); showToast(staffErrorMessage(e)); }
     finally{ if(state.staffClockBusy===token){state.staffClockBusy=false;if(alive())setStaffClockBusy(false);} }
   }
   async function confirmAuthAttendance(attId){
@@ -2048,7 +2107,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         await loadAttendance(state.store,monthKey()); await refreshOwnerStaffAccess(); showToast('근무 시간 요청을 처리했어요.');
       }else if(action==='logout') switchUser();
     }catch(e){
-      if(e.code==='42501'){clearStaffAuthView();render();}
+      void checkBusinessAccess(e);
       showToast(staffErrorMessage(e));
     }finally{state.staffAuthBusy=false;button.disabled=false;delete button.dataset.confirmed;}
   }
@@ -2201,9 +2260,39 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const me = state.crew.find(c=>c.id===state.myCrewId);
     return !!(me && me.salesAccess);
   }
+  function sessionIsInvalid(error) {
+    return ['session_not_found','session_expired','refresh_token_not_found','refresh_token_already_used','user_not_found','user_banned','bad_jwt'].includes(error?.code);
+  }
+  async function checkBusinessAccess(error) {
+    const code=String(error?.code||'');
+    if(!['42501','PGRST301','PGRST302','PGRST303'].includes(code) && ![401,403].includes(error?.status) && !sessionIsInvalid(error))return;
+    const uid=state.authProfile?.user_id, store=currentStoreId(), role=state.role, crew=state.myCrewId, epoch=maneeViewEpoch;
+    if(!uid || !['staff','storeOwner'].includes(role)) return;
+    const current=()=>epoch===maneeViewEpoch && uid===state.authProfile?.user_id && store===currentStoreId() && role===state.role;
+    const leave=()=>{if(current()){clearStaffAuthView();render();}};
+    try {
+      const session=await db.auth.getSession();
+      if(!current())return;
+      if(session.error){if(sessionIsInvalid(session.error))leave();return;}
+      if(!session.data?.session || session.data.session.user?.id!==uid){leave();return;}
+      const identity=await db.auth.getUser();
+      if(!current())return;
+      if(identity.error){if(sessionIsInvalid(identity.error)||identity.error.status===401)leave();return;}
+      if(!identity.data?.user || identity.data.user.id!==uid){leave();return;}
+      const access=await staffPortal('session');
+      if(!current())return;
+      const member=access.memberships?.find(m=>m.store_id===store && (!m.status||m.status==='active') &&
+        (role==='storeOwner' ? m.role==='owner' : ['staff','manager'].includes(m.role) && m.crew_id===crew));
+      if(access.profile?.user_id!==uid || (access.profile.status && access.profile.status!=='active') || !member){leave();return;}
+      if(role==='staff' && typeof r135LoadManager==='function')await r135LoadManager();
+    } catch(e) {
+      // Only an authoritative denial from the identity endpoint invalidates this view.
+      if(sessionIsInvalid(e)||e?.code==='account_unavailable'||(e?.code==='42501' && /^(authentication required|account unavailable|inactive account|session (?:revoked|expired))$/i.test(String(e.message).trim())))leave();
+    }
+  }
   function businessError(error){
     if(error?.code==='P4402'){showToast('매니 구독을 확인해 주세요. 사장님께 문의해 주세요.');return;}
-    if(error && error.code==='42501'){clearStaffAuthView();render();}
+    void checkBusinessAccess(error);
     const msg=String(error?.message||'');
     showToast(error?.code==='55000'?'이미 마감된 체크리스트예요. 사장님께 다시 열기를 요청해 주세요.':
       msg.includes('Only today')?'지난 날짜의 변경은 사장님께 요청해 주세요.':staffErrorMessage(error));
@@ -2243,12 +2332,14 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(!data || !data.ok) throw new Error('체크리스트 저장 결과를 확인하지 못했어요.');
     return data;
   }
-  async function changeAuthChecklist(action,payload,dateOverride,storeOverride){
+  async function changeAuthChecklist(action,payload,dateOverride,storeOverride,afterSales=false){
     if(state.checklistSaving) return false;
     const sid=storeOverride||currentStoreId(),date=dateOverride||state.checklistViewDate||bizToday();
+    const active=businessContextGuard();
     state.checklistSaving=true;
     try{
       const result=await callAuthChecklist(action,sid,date,payload);
+      if(!active())return false;
       if(currentStoreId()===sid && (state.checklistViewDate||bizToday())===date){
         state.checks=result.checks||{};
         state.checklistLog=state.checklistLog||{};
@@ -2256,11 +2347,17 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         if(action==='templates'){await loadChecklist(state.store,date);}
         render();
       }
-      if(action==='close')showToast('체크리스트를 마감했어요.');
+      if(action==='close'&&!afterSales)showToast('체크리스트를 마감했어요.');
       if(action==='reopen')showToast('다시 열었어요.');
       if(action==='reset')showToast('체크를 초기화했어요.');
       return true;
-    }catch(e){businessError(e);return false;}
+    }catch(e){
+      if(active()){
+        if(afterSales){void checkBusinessAccess(e);showToast('매출은 저장됐어요. 오늘 체크리스트 마감 상태를 확인해 주세요.');}
+        else businessError(e);
+      }
+      return false;
+    }
     finally{state.checklistSaving=false;}
   }
   async function editAuthChecklistItem(categoryId,itemId){
@@ -3362,7 +3459,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const alive=maneeLoadGuard('staffNavigation'),store=state.store,sid=currentStoreId();
     if(MANEE_STAFF_AUTH_ENABLED){
       try{await staffPortal('crew',{store_id:sid});await r135LoadManager();}
-      catch(e){if(alive()){if(['42501','PGRST301','PGRST302','PGRST303'].includes(e.code)){clearStaffAuthView();render();}showToast(staffErrorMessage(e));render();}return;}
+      catch(e){if(alive()){await checkBusinessAccess(e);showToast(staffErrorMessage(e));render();}return;}
     }
     if(!alive()||store!==state.store)return;
     if(tab === state.staffView && tab!=='home') return;
@@ -3393,7 +3490,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     state.staffView = tab;
     }catch(e){
       if(alive()){
-        if(['42501','PGRST301','PGRST302','PGRST303'].includes(e.code)){clearStaffAuthView();render();}
+        await checkBusinessAccess(e);
         showToast(staffErrorMessage(e));
       }
     }finally{
@@ -3676,6 +3773,16 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     }catch(e){ if(alive()) state.fixedSchedules = []; }
   }
 
+  function installMeasurementSettingsButton(){
+    const bridge=window.Capacitor;
+    if(!bridge?.isNativePlatform?.()||!bridge.isPluginAvailable?.('ManeeInstallMeasurement'))return '';
+    return '<button type="button" data-install-settings>'+teamIcon('settings')+'<span class="tm-text"><strong>광고 설치 측정 설정</strong></span><span class="tm-chev" aria-hidden="true">›</span></button>';
+  }
+  document.addEventListener('click',async event=>{
+    if(!event.target.closest?.('[data-install-settings]'))return;
+    try{const bridge=window.Capacitor,plugin=bridge.Plugins.ManeeInstallMeasurement||bridge.registerPlugin('ManeeInstallMeasurement');await plugin.settings();}
+    catch{showToast('설정을 열 수 없어요. 잠시 후 다시 시도해 주세요.');}
+  });
   function freshSalesDraft(){
     return { totalSales:"", discount:"", refund:"", refundReason:"", netSales:"0", cashSales:"", cashExpenseItems:[], actualCash:"0", cardSales:"", emoneySales:"", cardExpenseItems:[], bankTransferItems:[], till:"", deliveryBaemin:"", deliveryCoupang:"", deliveryYogiyo:"", note:"", settlementPhotos:[], receiptPhotos:[], notePhotos:[] };
   }
@@ -3741,9 +3848,58 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     (items||[]).forEach(it=> total += Number(it.amount)||0);
     return total;
   }
+  function deliveryRulesState() {
+    const key=(state.authProfile?.user_id||'')+':'+currentStoreId();
+    if(state.deliveryRules?.key!==key)state.deliveryRules={key,revision:0,modes:null,draft:null,ready:false,busy:false,error:''};
+    return state.deliveryRules;
+  }
+  function reportDeliveryModes(){return state.salesDraft.savedModes||deliveryRulesState().modes;}
+  async function syncDeliveryRules(save=false) {
+    const u=deliveryRulesState();if(u.busy || (!save&&u.ready))return;
+    if(save && !ManeeSales.validModes(u.draft)){showToast('세 플랫폼의 포스 포함 여부를 모두 선택해 주세요.');return;}
+    u.busy=true;u.error='';
+    try {
+      const {data,error}=await db.rpc('manee_delivery_rules',{p_store:currentStoreId(),p_modes:save?u.draft:null,p_revision:save?u.revision:null});
+      if(error)throw error;
+      if(!data||!Number.isInteger(data.revision)||(data.modes!==null&&!ManeeSales.validModes(data.modes)))throw Error('설정 조회 실패');
+      if(deliveryRulesState()!==u)return;
+      u.modes=data.modes;u.revision=data.revision;u.draft=null;u.ready=true;
+      if(save)showToast('이 매장의 배달 합산 설정을 저장했어요.');
+    } catch(e){if(deliveryRulesState()===u){u.error=e.code==='40001'?'다른 기기에서 설정을 변경했어요. 다시 불러와 주세요.':'배달 합산 설정을 확인하지 못했어요.';u.ready=false;}}
+    finally{u.busy=false;if(deliveryRulesState()===u&&(state.showOwnerSalesForm||state.staffView==='salesReport'))render();}
+  }
+  function deliverySettingsHtml(){
+    const u=deliveryRulesState(),modes=u.draft||u.modes||{},locked=state.salesDraft.savedModes;
+    const selects=ManeeSales.platforms.map(([key,,,label])=>'<label>'+label+'<select data-delivery-rule="'+key+'"><option value="">합산 방법 선택</option>'+[['included','포스 매출에 포함됨'],['separate','별도 합산']].map(([v,name])=>'<option value="'+v+'"'+(modes[key]===v?' selected':'')+'>'+name+'</option>').join('')+'</select></label>').join('');
+    return '<details class="s-card"'+(!u.modes&&!locked||u.draft?' open':'')+'><summary>이 매장의 배달 합산 설정</summary>'+selects+'<button type="button" data-delivery-save'+(!u.ready||u.busy?' disabled':'')+'>매장 설정 저장</button>'+(u.error?'<p role="alert">'+escapeHtml(u.error)+'</p><button type="button" data-delivery-retry>다시 불러오기</button>':'')+(locked?'<p>이 보고서는 저장 당시의 배달 합산 설정을 사용해요.</p>':'')+'</details>';
+  }
+  function deliverySummaryHtml(){
+    const legacy=state.salesDraft.legacyOriginalNet;
+    return '<div class="s-card"><p>취소·환불과 매장 부담 할인을 반영한 매출을 입력해 주세요. 플랫폼 수수료를 빼기 전 금액이에요. 정산 입금액은 사용하지 않아요.</p><label>포스에서 별도 결제수단으로 표시된 배달 결제액<input class="sr-input" data-field="posDeliveryTender" type="number" min="0" inputmode="numeric" value="'+escapeHtml(String(state.salesDraft.posDeliveryTender||''))+'" placeholder="0"></label><small>현금·카드·전자화폐에 이미 들어간 금액은 제외해 주세요.</small></div>'+deliverySettingsHtml()+'<section class="s-card" aria-label="매출 합계"><dl>'+[['posNet','포스 실매출'],['separate','추가 배달매출'],['overall','전체 실매출']].map(([k,n])=>'<dt>'+n+'</dt><dd><output data-delivery-total="'+k+'"></output></dd>').join('')+'</dl>'+(legacy!=null?'<label><input type="checkbox" data-legacy-confirm'+(state.salesDraft.confirmLegacy?' checked':'')+'> 기존에 저장된 실매출 '+Number(legacy).toLocaleString()+'원을 확인했으며 이 보고서를 새 계산 기준으로 저장합니다.</label>':'')+'</section>';
+  }
+  function refreshSalesTotals(){
+    const values=ManeeSales.calculate(state.salesDraft,reportDeliveryModes());
+    for(const node of document.querySelectorAll('[data-delivery-total]')){
+      const key=node.dataset.deliveryTotal,value=values[key];node.textContent=value==null||(key==='separate'&&values.needsModes)?'설정 확인 필요':Number(value).toLocaleString('ko-KR')+'원';
+    }
+    const net=document.getElementById('sr-computed-netSales');if(net)net.value=values.posNet.toLocaleString('ko-KR')+'원';
+  }
+  function bindDeliveryRules(){
+    const save=document.querySelector('[data-delivery-save]');if(!save)return;
+    const u=deliveryRulesState();if(!u.ready&&!u.busy&&!u.error)queueMicrotask(()=>syncDeliveryRules());
+    for(const select of document.querySelectorAll('[data-delivery-rule]'))select.onchange=()=>{
+      u.draft=Object.fromEntries([...document.querySelectorAll('[data-delivery-rule]')].map(el=>[el.dataset.deliveryRule,el.value]));
+    };
+    save.onclick=()=>syncDeliveryRules(true);
+    document.querySelector('[data-delivery-retry]')?.addEventListener('click',()=>{u.draft=null;u.error='';void syncDeliveryRules();});
+    document.querySelector('[data-legacy-confirm]')?.addEventListener('change',e=>{state.salesDraft.confirmLegacy=e.target.checked;});
+    for(const input of document.querySelectorAll('.sr-input'))input.addEventListener('input',refreshSalesTotals);
+    refreshSalesTotals();
+  }
+
   function recalcDerived(){
     const num = v => parseInt(String(v||"0").replace(/[^0-9-]/g,""),10) || 0;
-    state.salesDraft.netSales = String(num(state.salesDraft.totalSales) - num(state.salesDraft.discount) - num(state.salesDraft.refund));
+    state.salesDraft.netSales = String(ManeeSales.calculate(state.salesDraft,reportDeliveryModes()).posNet);
     state.salesDraft.actualCash = String(num(state.salesDraft.cashSales) - sumCashExpenseItems(state.salesDraft.cashExpenseItems) - sumCashExpenseItems(state.salesDraft.bankTransferItems));
   }
   function addCashExpenseItem(){
@@ -3802,6 +3958,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     return {
       id: r.id, date: r.date, managerName: r.manager_name||"", crewId: r.crew_id,
       totalSales: r.total_sales||0, discount: r.discount||0, refund: r.refund||0, refundReason: r.refund_reason||"",
+      salesCalcVersion:Number(r.sales_calc_version||1),deliveryModes:r.delivery_modes||null,overallNetSales:r.overall_net_sales??null,additionalDeliverySales:r.additional_delivery_sales??null,posDeliveryTender:r.pos_delivery_tender??0,
       netSales: r.net_sales||0, cashSales: r.cash_sales||0, actualCash: r.actual_cash||0, cardSales: r.card_sales||0, emoneySales: r.emoney_sales||0,
       cashExpenseItems: cashExpenseItems, expense: sumCashExpenseItems(cashExpenseItems), cardExpenseItems: cardExpenseItems, cardExpense: sumCashExpenseItems(cardExpenseItems),
       bankTransferItems: bankTransferItems, bankTransfer: sumCashExpenseItems(bankTransferItems), till: r.till||0, deliveryBaemin: r.delivery_baemin||0, deliveryCoupang: r.delivery_coupang||0, deliveryYogiyo: r.delivery_yogiyo||0, note: r.note||"",
@@ -4468,12 +4625,11 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         const img = new Image();
         img.onload = function(){
           let w = img.width, h = img.height;
-          if(w > maxWidth){ h = Math.round(h * maxWidth / w); w = maxWidth; }
+          const scale=Math.min(1,maxWidth/Math.max(w,h));w=Math.max(1,Math.round(w*scale));h=Math.max(1,Math.round(h*scale));
           const canvas = document.createElement("canvas");
           canvas.width = w; canvas.height = h;
           const ctx = canvas.getContext("2d");
-          ctx.drawImage(img, 0, 0, w, h);
-          resolve(canvas.toDataURL("image/jpeg", quality));
+          try{ctx.drawImage(img,0,0,w,h);resolve(canvas.toDataURL("image/jpeg",quality));}catch(error){reject(error);}
         };
         img.onerror = reject;
         img.src = e.target.result;
@@ -4485,18 +4641,22 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   async function handlePhotoSelect(inputEl, arrName){
     const files = Array.from(inputEl.files || []);
     if(files.length===0) return;
+    const draft=state.salesDraft,store=currentStoreId(),day=state.salesEditDate||state.selectedSalesDate;
+    const current=()=>draft===state.salesDraft&&store===currentStoreId()&&day===(state.salesEditDate||state.selectedSalesDate);
+    draft.loadingPhotoCount=(draft.loadingPhotoCount||0)+1;
     showToast("사진을 정리하는 중이에요…");
-    for(const f of files){
-      try{
-        const dataUrl = await compressImage(f, 900, 0.6);
-        state.salesDraft[arrName].push(dataUrl);
-      }catch(e){}
-    }
-    inputEl.value = "";
-    render();
+    let failed=0;
+    try{for(const file of files){
+      try{const dataUrl=await compressImage(file,arrName==='settlementPhotos'?1500:1100,0.72);
+        if(!current())return;
+        if(!dataUrl.startsWith('data:image/jpeg;base64,'))throw Error();
+        draft[arrName].push(dataUrl);
+      }catch{failed++;}
+    }}finally{draft.loadingPhotoCount--;inputEl.value='';if(current()){render();if(failed)showToast(failed+'장 사진을 열 수 없어요. JPG·PNG 사진이나 화면 캡처를 다시 선택해 주세요.');}}
   }
   async function autoFillFromPhoto(){
-    const photos = state.salesDraft.settlementPhotos || [];
+    const draft=state.salesDraft, store=currentStoreId(), selectedDay=state.salesEditDate||state.selectedSalesDate;
+    const photos = draft.settlementPhotos || [];
     if(photos.length===0){
       showToast("먼저 정산표 사진을 추가해 주세요.");
       return;
@@ -4519,17 +4679,19 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         showToast(errMsg+", 직접 입력해 주세요.");
         return;
       }
+      if(state.salesDraft!==draft||currentStoreId()!==store||selectedDay!==(state.salesEditDate||state.selectedSalesDate))return;
       const parsed = data.result;
-      const fieldMap = { totalSales:"totalSales", discount:"discount", refund:"refund", cashSales:"cashSales", cardSales:"cardSales", till:"till" };
+      const fieldMap = { totalSales:"totalSales", discount:"discount", refund:"refund", cashSales:"cashSales", cardSales:"cardSales", emoneySales:"emoneySales", posDeliveryTender:"posDeliveryTender", till:"till" };
       let filledCount = 0;
       Object.keys(fieldMap).forEach(k=>{
-        if(parsed[k] !== null && parsed[k] !== undefined && parsed[k] !== ""){
+        if(Number.isSafeInteger(parsed[k]) && parsed[k]>=0 && parsed[k]<=2147483647){
           state.salesDraft[fieldMap[k]] = String(parseInt(parsed[k],10)||0);
           filledCount++;
         }
       });
       recalcDerived();
       render();
+      if(Number.isSafeInteger(parsed.posNetSales)&&Number(state.salesDraft.netSales)!==parsed.posNetSales){showToast('사진의 포스 실매출과 입력 합계가 달라요. 총매출과 할인을 확인해 주세요.');return;}
       showToast(filledCount>0 ? (filledCount+"개 항목을 자동으로 채웠어요. 확인 후 수정해 주세요.") : "사진에서 읽을 수 있는 숫자가 없었어요, 직접 입력해 주세요.");
     }catch(e){
       showToast("자동입력에 실패했어요, 직접 입력해 주세요.");
@@ -4642,6 +4804,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(existing){
       state.salesEditingId = existing.id;
       state.salesDraft = {
+        savedModes:existing.deliveryModes||null,legacyOriginalNet:existing.salesCalcVersion===2?null:existing.netSales,posDeliveryTender:existing.posDeliveryTender||0,
         totalSales:String(existing.totalSales||0), discount:String(existing.discount||0), refund:String(existing.refund||0),
         refundReason: existing.refundReason||"", netSales:String(existing.netSales||0),
         cashSales:String(existing.cashSales||0), cashExpenseItems: (existing.cashExpenseItems||[]).map(it=>({ amount: Number(it.amount)||0, note: it.note||"" })), actualCash:String(existing.actualCash||0),
@@ -4693,26 +4856,25 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       if((raw && !/^\d+(?:,\d{3})*$|^\d+$/.test(raw)) || !Number.isSafeInteger(value) || value<0 || value>2147483647){showToast('매출 금액은 0원 이상의 정수로 입력해 주세요.');return;}
     }
     const num = v => parseInt(String(v||"0").replace(/[^0-9-]/g,""),10) || 0;
-    const netSalesValue=num(d.totalSales)-num(d.discount)-num(d.refund);
+    const netSalesValue=num(d.totalSales)-num(d.discount);
     if(netSalesValue < -2147483648){showToast('실매출 금액이 저장 가능한 범위를 초과했어요.');return;}
     const dateStr = state.salesEditDate || bizToday();
     const wasEditing = !!state.salesEditingId;
     const storeId = currentStoreId();
     const cashExpenseTotal = sumCashExpenseItems(d.cashExpenseItems);
 
-    const leftSide = num(d.totalSales);
-    const rightSide = num(d.cardSales) + num(d.cashSales) + num(d.emoneySales) + num(d.discount);
-    if(leftSide !== rightSide){
-      const diff = leftSide - rightSide;
-      showToast("총매출이 안 맞아요. 카드매출+현금매출+전자화폐+할인 합계보다 "+(diff>0?(diff.toLocaleString()+"원 많아요"):((-diff).toLocaleString()+"원 적어요"))+".");
-      return;
-    }
-
+    const modes=reportDeliveryModes();
+    if(d.loadingPhotoCount){showToast('첨부 사진을 준비하고 있어요. 잠시 후 저장해 주세요.');return;}
+    const invalid=ManeeSales.validate(d,modes);
+    if(invalid){showToast(invalid);return;}
+    if(deliveryRulesState().draft){showToast('변경한 배달 설정을 먼저 저장해 주세요.');return;}
+    if(d.legacyOriginalNet!=null&&!d.confirmLegacy){showToast('기존 금액과 새 합계를 확인한 뒤 저장해 주세요.');return;}
     const payload = {
+      sales_calc_version:2,delivery_modes:modes,pos_delivery_tender:num(d.posDeliveryTender),
       store_id: storeId, date: dateStr,
       manager_name: managerName, crew_id: state.myCrewId || null,
       total_sales: num(d.totalSales), discount: num(d.discount), refund: num(d.refund), refund_reason: (d.refundReason||"").trim(),
-      net_sales: num(d.totalSales)-num(d.discount)-num(d.refund), cash_sales: num(d.cashSales), expense: cashExpenseTotal, cash_expense_items: (d.cashExpenseItems||[]), actual_cash: num(d.actualCash),
+      net_sales: num(d.totalSales)-num(d.discount), cash_sales: num(d.cashSales), expense: cashExpenseTotal, cash_expense_items: (d.cashExpenseItems||[]), actual_cash: num(d.actualCash),
       card_sales: num(d.cardSales), emoney_sales: num(d.emoneySales), card_expense: sumCashExpenseItems(d.cardExpenseItems), card_expense_items: (d.cardExpenseItems||[]),
       bank_transfer: sumCashExpenseItems(d.bankTransferItems), bank_transfer_items: (d.bankTransferItems||[]), till: num(d.till),
       delivery_baemin: num(d.deliveryBaemin), delivery_coupang: num(d.deliveryCoupang), delivery_yogiyo: num(d.deliveryYogiyo),
@@ -4724,13 +4886,13 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     };
     const alive=businessContextGuard(),saving={};state.salesReportSaving=saving;
     try{
-      const { data, error } = (state.role==='storeOwner'||r135Scoped())?await s3SaveSales(payload):await db.from('sales_reports').upsert(payload, { onConflict:'store_id,date' }).select().single();
+      const { data, error } = (state.role==='storeOwner'||r135Scoped())?await s3SaveSales(payload):await db.from('sales_reports').upsert({...payload,calc_write_id:crypto.randomUUID()}, { onConflict:'store_id,date' }).select().single();
       if(!alive())return;
       if(error||!data) throw error||new Error('Saved report unavailable');
       const obj = rowToSalesReport(data);
       const idx = state.salesReports.findIndex(r=>r.date===dateStr);
       if(idx>=0) state.salesReports[idx] = obj; else state.salesReports.push(obj);
-    }catch(e){if(alive())showToast("매출보고 저장에 실패했어요. 입력 내용과 연결 상태를 확인해 주세요.");return;}
+    }catch(e){if(alive()){void checkBusinessAccess(e);showToast(/[가-힣]/.test(e?.message||'')?e.message:'매출보고 저장에 실패했어요. 입력 내용과 연결 상태를 확인해 주세요.');};return;}
     finally{if(state.salesReportSaving===saving)state.salesReportSaving=null;}
     invalidateFinancialViews();
     state.salesDraft = freshSalesDraft();
@@ -4747,7 +4909,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     }else{
       showToast(wasEditing ? "매출보고를 수정했어요" : (MANEE_STAFF_AUTH_ENABLED?"매출보고를 제출했어요":"매출보고를 제출했어요 · 오늘 체크리스트도 자동으로 마감했어요"));
     }
-    autoCloseChecklistForDate(state.store, dateStr);
+    if(dateStr===bizToday())void autoCloseChecklistForDate(state.store,dateStr);
     if(wasEditing && state.role !== "storeOwner" && storeId){
       fetch("/.netlify/functions/send-push", {
         method: "POST",
@@ -4763,7 +4925,8 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
 
   async function autoCloseChecklistForDate(store, dateStr){
-    if(MANEE_STAFF_AUTH_ENABLED) return changeAuthChecklist('close',{},dateStr,state.storeIdMap[store]);
+    if(dateStr!==bizToday() || store!==state.store)return false;
+    if(MANEE_STAFF_AUTH_ENABLED)return changeAuthChecklist('close',{},dateStr,state.storeIdMap[store],true);
     const storeId = state.storeIdMap[store];
     if(!storeId) return;
     try{
@@ -5289,7 +5452,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         const inMonth=q=>q.gte('date',range.start).lte('date',range.end);
         const inPrev=q=>q.gte('date',prevRange.start).lte('date',prevRange.end);
         // Sales starts first and is published without waiting for payroll, checklists, or reminders.
-        const salesTask=read('sales_reports','id,store_id,date,total_sales,discount,refund,delivery_baemin,delivery_coupang,delivery_yogiyo',inMonth);
+        const salesTask=read('sales_reports','id,store_id,date,total_sales,net_sales,sales_calc_version,overall_net_sales,additional_delivery_sales,discount,refund,delivery_baemin,delivery_coupang,delivery_yogiyo',inMonth);
         const crewTask=read('crew','*',q=>q);
         const attendanceTask=read('attendance','id,store_id,crew_id,date,check_in,check_out,confirmed',inMonth);
         const expenseTask=read('expense_entries','id,store_id,amount,category',inMonth);
@@ -5299,7 +5462,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         const templateTask=read('checklist_templates','store_id,tab,data',q=>q,['store_id','tab']);
         const checksTask=read('checklist_checks','store_id,date,item_id',q=>q.eq('date',bizToday()),['store_id','date','item_id']);
         const limitsTask=read('stores','id,food_ratio_threshold,labor_ratio_threshold',q=>q,['id'],'id');
-        const prevSalesTask=prevMonthKey===mKey?salesTask:read('sales_reports','id,store_id,date,total_sales',inPrev);
+        const prevSalesTask=prevMonthKey===mKey?salesTask:read('sales_reports','id,store_id,date,total_sales,net_sales,sales_calc_version,overall_net_sales,additional_delivery_sales',inPrev);
         const taxTask=(async()=>{
           if(!showTax) return {acked:new Set(),attendance:{}};
           const ack=await read('tax_reminder_ack','id,store_id',q=>q.eq('month_key',curMonthKey));
@@ -5311,14 +5474,14 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         })();
         const salesByStore=await salesTask;
         if(!alive())return;
-        const salesRows=rows=>rows.map(r=>({date:r.date,totalSales:r.total_sales,discount:r.discount,refund:r.refund,deliveryBaemin:r.delivery_baemin,deliveryCoupang:r.delivery_coupang,deliveryYogiyo:r.delivery_yogiyo,deliverySum:(r.delivery_baemin||0)+(r.delivery_coupang||0)+(r.delivery_yogiyo||0)}));
+        const salesRows=rows=>rows.map(r=>({date:r.date,totalSales:r.total_sales,netSales:r.net_sales,salesCalcVersion:r.sales_calc_version,overallNetSales:r.overall_net_sales,additionalDeliverySales:r.additional_delivery_sales,discount:r.discount,refund:r.refund,deliveryBaemin:r.delivery_baemin,deliveryCoupang:r.delivery_coupang,deliveryYogiyo:r.delivery_yogiyo,deliverySum:(r.delivery_baemin||0)+(r.delivery_coupang||0)+(r.delivery_yogiyo||0)}));
         const attendanceRows=rows=>rows.map(r=>({crewId:r.crew_id,date:r.date,checkInExact:r.check_in,checkOutExact:r.check_out,checkIn:(r.check_in||'').slice(0,5),checkOut:r.check_out?r.check_out.slice(0,5):null,confirmed:!!r.confirmed}));
         const empty={data:[],error:new Error('Missing store scope')};
         const get=(source,id)=>source[id]||empty;
         if(!state.dashboardData&&state.role==='storeOwner'){
           state.dashboardSalesPreview=storesToLoad.map(store=>{
             const source=get(salesByStore,storeMap[store]), salesArr=salesRows(source.data), sales=summarizeSalesFigures(salesArr);
-            return {store,salesSum:sales.grossSales,salesReportCount: salesArr.length,loadFailures:source.error||sales.invalid.length?['매출']:[]};
+            return {store,salesSum:sales.overallNetSales,salesReportCount: salesArr.length,loadFailures:source.error||sales.invalid.length?['매출']:[]};
           });
           render();
         }
@@ -5333,7 +5496,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
           const items={}, checks={};
           rows(templatesByStore).forEach(r=>{items[r.tab]=r.data;});
           rows(checksByStore).forEach(r=>{checks[r.item_id]=true;});
-          const sales=summarizeSalesFigures(salesArr), salesSum=sales.grossSales, deliverySum=sales.delivery;
+          const sales=summarizeSalesFigures(salesArr), salesSum=sales.overallNetSales, deliverySum=sales.delivery;
           if(sales.invalid.length&&!failed.includes('매출'))failed.push('매출');
           const payroll=summarizeNetPayroll(crewArr,attArr,adjustmentRows,payrollRows,y,m);
           const laborPay=payroll.netPay;
@@ -5388,13 +5551,13 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
             if(limit.labor_ratio_threshold!=null)laborThreshold=Number(limit.labor_ratio_threshold);
           }
           const previousSales=get(prevSalesByStore,storeId), prevMonthFailed=!!previousSales.error;
-          const prevMonthSalesSum=previousSales.data.reduce((sum,r)=>sum+(Number(r.total_sales)||0),0);
+          const prevMonthSalesSum=previousSales.data.reduce((sum,r)=>sum+(ManeeSales.recorded(r)??0),0);
           const comparisonEnd=prevMonthKey+'-'+pad(Math.min(day,Number(prevRange.end.slice(-2))));
           const comparisonRows=previousSales.data.filter(r=>r.date&&r.date<=comparisonEnd);
-          const prevComparableSalesSum=comparisonRows.reduce((sum,r)=>sum+(Number(r.total_sales)||0),0);
-          const comparisonSalesSum=salesArr.filter(r=>r.date<=curMonthKey+'-'+pad(day)).reduce((sum,r)=>sum+(Number(r.totalSales)||0),0);
+          const prevComparableSalesSum=comparisonRows.reduce((sum,r)=>sum+(ManeeSales.recorded(r)??0),0);
+          const comparisonSalesSum=salesArr.filter(r=>r.date<=curMonthKey+'-'+pad(day)).reduce((sum,r)=>sum+(ManeeSales.recorded(r)??0),0);
           const dailySales={};
-          salesArr.forEach(s=>{dailySales[s.date]=(dailySales[s.date]||0)+(Number(s.totalSales)||0);});
+          salesArr.forEach(s=>{dailySales[s.date]=(dailySales[s.date]||0)+(ManeeSales.recorded(s)??0);});
           return { store, foodThreshold, laborThreshold, salesSum, salesReportCount: salesArr.length, deliverySum, laborPay, payrollEstimatedCount:payroll.estimatedCount, payrollConfirmedCount:payroll.confirmedCount, payrollUnknownCount:payroll.unknownCount, payrollIssues:[...new Set(payroll.people.filter(p=>p.unknown).flatMap(p=>p.reasons))], laborRatio, expenseSum, expenseRatio, foodExpenseSum, unclassifiedExpenseSum, fixedExpenseSum, comparisonSalesSum, prevComparableSalesSum, comparisonAvailable:mKey===curMonthKey&&comparisonRows.length>0, checklistPct, crewCount: crewArr.length, hasYesterdayReport, expiringCerts, taxInfo, prevMonthSalesSum, prevMonthFailed, dailySales, loadFailures: failed };
         });
         results.sort((a,b)=>b.salesSum-a.salesSum);
@@ -5591,10 +5754,11 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     }
   }
   // 매출 공통 계산 (pure). total_sales = 할인 전 총매출 (submitSalesReport 검증식: 카드+현금+전자화폐+할인) - 의미 변경 금지.
-  // 실매출 = 총매출 - 할인 - 반품. 반품 초과로 음수가 되어도 그대로 반환(숨기지 않음). 음수/NaN 입력은 0으로 더하지 않고 invalid에 기록.
-  // 배달 3사 금액이 총매출에 이미 포함되는지 미확정 → 합산하지 않고 별도 값으로만 돌려준다. 모든 집계 화면과 엑셀은 이 함수를 공유한다.
+  // 실매출 = 버전별로 저장한 금액. 이전 기록의 음수 실매출도 보존한다. 음수/NaN 입력은 0으로 더하지 않고 invalid에 기록.
+  // 매출 요약과 엑셀은 보고서에 저장된 계산 기준을 사용한다.
   function summarizeSalesFigures(reports){
     let grossSales=0, discount=0, refund=0, baemin=0, coupang=0, yogiyo=0;
+    let overall=0,posNet=0,additional=0,legacyCount=0;
     const invalid=[];
     (reports||[]).forEach(r=>{
       const read = key=>{
@@ -5604,12 +5768,16 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         if(!['string','number'].includes(typeof raw) || !Number.isSafeInteger(n) || n<0){ invalid.push({ date: r.date, field: key }); return 0; }
         return n;
       };
+      const recorded=ManeeSales.recorded(r);
+      if(recorded===null||!Number.isSafeInteger(recorded))invalid.push('저장된 실매출');else overall+=recorded;
+      posNet+=Number(r.netSales??r.net_sales??0);additional+=Number(r.additionalDeliverySales??r.additional_delivery_sales??0);
+      if(Number(r.salesCalcVersion??r.sales_calc_version??1)===1)legacyCount++;
       grossSales += read("totalSales"); discount += read("discount"); refund += read("refund");
       baemin += read("deliveryBaemin"); coupang += read("deliveryCoupang"); yogiyo += read("deliveryYogiyo");
     });
-    return { grossSales, discount, refund, netSales: grossSales-discount-refund, baemin, coupang, yogiyo, delivery: baemin+coupang+yogiyo, invalid };
+    return { grossSales, discount, refund, netSales:overall,overallNetSales:overall,posNet,additional,legacyCount, baemin, coupang, yogiyo, delivery: baemin+coupang+yogiyo, invalid };
   }
-  // 비용비율 분모는 총매출(할인 전). 0매출이면 null.
+  // 비용비율은 전체 실매출이 양수인 달에 표시한다.
   function salesCostRatio(cost, grossSales){ return grossSales>0 ? (cost/grossSales*100) : null; }
   function exportExcelMonthlyReport(){
     if(typeof XLSX === "undefined"){
@@ -5620,16 +5788,16 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 
     const sf = summarizeSalesFigures(state.salesReports);
     if(sf.invalid.length || state.reportDataFailed?.size){showToast('자료 오류 또는 조회 실패가 있어 내보낼 수 없어요. 자료를 확인하고 다시 시도해 주세요.');return;}
-    const totalSales = sf.grossSales, totalBaemin = sf.baemin, totalCoupang = sf.coupang, totalYogiyo = sf.yogiyo;
+    const totalSales = sf.overallNetSales, totalBaemin = sf.baemin, totalCoupang = sf.coupang, totalYogiyo = sf.yogiyo;
     const salesRows = [["구분","금액"]];
-    salesRows.push(["총매출", totalSales]);
+    salesRows.push(["포스 총매출", sf.grossSales]);
     salesRows.push(["할인", sf.discount]);
     salesRows.push(["반품", sf.refund]);
-    salesRows.push(["실매출", sf.netSales]);
+    salesRows.push(["포스 실매출",sf.posNet],["추가 배달매출",sf.additional],["전체 실매출", sf.netSales]);
     salesRows.push(["배민", totalBaemin]);
     salesRows.push(["쿠팡", totalCoupang]);
     salesRows.push(["요기요", totalYogiyo]);
-    salesRows.push(["배달매출 합계 (총매출 포함 여부 미확정 · 합산 안 함)", totalBaemin+totalCoupang+totalYogiyo]);
+    salesRows.push(["플랫폼별 입력 매출 합계", totalBaemin+totalCoupang+totalYogiyo]);
 
     const vendorBreakdown = computeVendorBreakdown();
     let totalExpense = 0; vendorBreakdown.forEach(v=> totalExpense += v.amount);
@@ -5653,7 +5821,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     let totalFixed = 0; state.fixedExpenses.forEach(f=> totalFixed += Number(f.amount)||0);
     const reportFailed = state.reportDataFailed && state.reportDataFailed.size>0;
     const netProfit = (reportFailed || sf.invalid.length>0) ? "계산 불가" : sf.netSales - totalExpense - totalLabor - totalFixed;
-    const summaryRows = [["항목","값"],["총매출", totalSales],["할인", sf.discount],["반품", sf.refund],["실매출", sf.netSales],["배달매출 (합산 안 함)", totalBaemin+totalCoupang+totalYogiyo],["총지출", totalExpense],["총인건비 (세후급여·가불 포함)", totalLabor],["고정지출", totalFixed],["예상 순수익 (실매출 기준)", netProfit],["인건비율(%)", laborRatio],["지출비율(%)", expenseRatio]];
+    const summaryRows = [["항목","값"],["포스 총매출", sf.grossSales],["할인", sf.discount],["반품", sf.refund],["포스 실매출",sf.posNet],["추가 배달매출",sf.additional],["전체 실매출", sf.netSales],["플랫폼별 입력 매출 합계", totalBaemin+totalCoupang+totalYogiyo],["총지출", totalExpense],["총인건비 (세후급여·가불 포함)", totalLabor],["고정지출", totalFixed],["예상 순수익 (실매출 기준)", netProfit],["인건비율(%)", laborRatio],["식자재비율(%)",ratioCell(salesCostRatio((state.expenseEntries||[]).filter(e=>['food','beverage'].includes(e.category)).reduce((n,e)=>n+(Number(e.amount)||0),0),totalSales))],["지출비율(%)", expenseRatio]];
 
     const wb = XLSX.utils.book_new();
     const wsSummary = XLSX.utils.aoa_to_sheet(summaryRows); styleWorksheet(wsSummary, summaryRows);
@@ -6512,7 +6680,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
   function ownerWorkCompute(store, raw, at){
     const view={ store, bizDate:raw.bizDate, okAt:at.getTime(), sched:{ok:raw.shifts.ok,count:0,people:[]}, work:{ok:raw.att.ok,workers:[],checks:[]}, namesOk:raw.crew.ok, sales:{ok:raw.sales.ok,days:{},from:raw.sales.from,to:raw.sales.to} };
-    if(raw.sales.ok) raw.sales.list.forEach(r=>{ view.sales.days[r.date]=(view.sales.days[r.date]||0)+(Number(r.total_sales)||0); });
+    if(raw.sales.ok) raw.sales.list.forEach(r=>{ view.sales.days[r.date]=(view.sales.days[r.date]||0)+(ManeeSales.recorded(r)??0); });
     const names={};(raw.crew.list||[]).forEach(c=>{names[c.id]=c;});
     const nameOf=id=>names[id]?names[id].name:"(이름 확인 불가)";
     if(raw.shifts.ok){
@@ -6566,7 +6734,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
           pick(db.from("shifts").select("id,crew_id,date,start_time,end_time").eq("store_id",id).eq("date",bizDate)),
           pick(db.from("attendance").select("id,crew_id,date,check_in,check_out").eq("store_id",id).gte("date",ownerWorkYmd(from)).lte("date",bizDate)),
           pick(db.from("crew").select("id,name,position").eq("store_id",id)),
-          pick(db.from("sales_reports").select("date,total_sales").eq("store_id",id).gte("date",salesFrom).lte("date",salesTo))
+          pick(db.from("sales_reports").select("date,total_sales,net_sales,sales_calc_version,overall_net_sales,additional_delivery_sales").eq("store_id",id).gte("date",salesFrom).lte("date",salesTo))
         ]);
         return [store,{bizDate,shifts,att,crew,sales:{...sales,from:salesFrom,to:salesTo}}];
       }));
@@ -7124,7 +7292,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 
   function r135ManagerSummary(){const p=state.managerScope;if(p?.error)return '<div class="owner-warning" role="alert">매니저 권한을 확인하지 못했어요. <button class="s4-btn" data-r139-manager-retry>다시 시도</button></div>';if(p?.loading||p?.month_key&&p.month_key!==monthKey())return '<p class="owner-note" role="status">이번 달 매장 정보를 불러오는 중…</p>';if(!r135Cap('ratios'))return '';let h='<section class="category team-card"><h3>'+state.monthNum+'월 매장 요약</h3>';if(r135Cap('viewSales'))h+='<p class="team-sub">등록 매출</p><p class="team-big">'+(p.sales_total==null?'확인 필요':s3Money(p.sales_total))+'</p>';h+='<div class="team-ratios">';for(const [k,l,limit] of [['food','식자재비율',foodRatioLimit(state.store)],['labor','인건비율',laborRatioLimit(state.store)]]){const n=p.ratios?.[k],v=n==null?null:Number(n);h+=teamRatioCard(l,v,v===null?'none':limit==null?'unknown':v>limit?'over':'ok',limit==null?'기준 확인 필요':formatLimit(limit)+'% 이하가 기준');}return h+'</div>'+(p.payroll_estimated?'<p class="team-sub">인건비에 미마감 예상 급여가 포함되어 있어요.</p>':'')+'<p class="team-sub">사장님이 허용한 정보만 표시해요.</p></section>';}
   function r135ManagerMenu(){if(!r135Scoped()||!state.managerScope.enabled)return '';return '<section class="category team-card"><h3>매니저 관리 메뉴</h3>'+[['wage','직원 시급·월급 관리'],['payroll','직원 급여 관리'],['reportView','월간 리포트']].filter(([k])=>r135Cap(k)).map(([k,l])=>'<button class="s4-btn full" data-r135-manager="'+k+'">'+l+' ›</button>').join('')+'<p class="team-sub">권한 변경·해제는 사장님의 직원관리에서 할 수 있어요.</p></section>';}
-  function r135ManagerSales(){let h=r135ManagerSummary();if(r135Cap('salesWrite'))h+='<button class="owner-primary" id="go-salesreport-btn">오늘 매출·지출 등록하기</button>';if(r135Cap('viewSales')||r135Cap('salesWrite'))h+='<section class="category team-card"><h3>'+(r135Cap('viewSales')?'매출현황':'내가 작성한 매출보고')+'</h3>'+state.salesReports.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>'<button class="s3-row" data-r135-manager="sale" data-id="'+r.date+'"><span>'+r.date+'</span><strong>'+s3Money(r.totalSales)+'</strong><i>›</i></button>').join('')+'</section>';return h+r135ManagerMenu()||'<p class="owner-note">매출 조회·작성 권한이 없어요.</p>';}
+  function r135ManagerSales(){let h=r135ManagerSummary();if(r135Cap('salesWrite'))h+='<button class="owner-primary" id="go-salesreport-btn">오늘 매출·지출 등록하기</button>';if(r135Cap('viewSales')||r135Cap('salesWrite'))h+='<section class="category team-card"><h3>'+(r135Cap('viewSales')?'매출현황':'내가 작성한 매출보고')+'</h3>'+state.salesReports.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>'<button class="s3-row" data-r135-manager="sale" data-id="'+r.date+'"><span>'+r.date+'</span><strong>'+s3Money(ManeeSales.recorded(r))+'</strong><i>›</i></button>').join('')+'</section>';return h+r135ManagerMenu()||'<p class="owner-note">매출 조회·작성 권한이 없어요.</p>';}
   async function r135ManagerOpen(page,id){try{await r135LoadManager();if(!r135Cap(page==='sale'?'salesWrite':page)&&!(page==='sale'&&r135Cap('viewSales'))&&!(page==='person'&&(r135Cap('wage')||r135Cap('payroll')))){showToast('허용된 권한이 없어요.');render();return;}Object.assign(r134(),{page:'manager',managerPage:page,id,dirty:false,busy:false,loading:false});render();}catch{showToast('권한을 확인하지 못했어요.');render();}}
   function r135ManagerPanel(){const u=r134(),p=state.managerScope,hdr=label=>'<h3>'+label+'</h3><p class="owner-note">'+escapeHtml(state.store)+' · '+monthKey()+'</p>';if(u.managerPage==='sale'){const r=state.salesReports.find(r=>r.date===u.id);if(!r)return '<p>보고서를 다시 불러와 주세요.</p>';let h=r134SalesDetail(u.id);if(!r135Cap('salesWrite')||r.crewId!==state.myCrewId)h=h.replace(/<button[^>]*data-s3="edit-sale"[\s\S]*?<\/button>/,'');return h;}
     if(u.managerPage==='reportView'){const r=p.report?.snapshot;if(!r)return '<p>리포트를 확인하지 못했어요.</p>';let h=hdr('월간 리포트')+'<p class="owner-note">입력 자료 기준 잠정 리포트</p>'+(p.last_closing?'<p class="owner-note">최근 마감: 버전 '+p.last_closing.revision+' · '+escapeHtml(String(p.last_closing.closed_at).slice(0,10))+' · 아래 내용은 현재 입력 자료예요.</p>':'');for(const [k,l] of [['gross_sales','총매출'],['discount','할인'],['refund','반품'],['net_sales','실매출'],['expenses_total','지출'],['net_payroll','인건비'],['fixed_total','고정지출'],['profit','예상수익']]){if(r[k]!==undefined)h+=s3Row(l,r[k]===null?'확인 필요':s3Money(r[k]));}h+='<h4>지출 상세</h4>'+(r.expenses||[]).map(e=>s3Row(e.description,s3Money(e.amount),'','',e.date)).join('');if(r135Cap('reportEdit'))h+='<div class="s4-actions"><button class="s4-btn" data-r135-review="expenses">'+(p.review?.expenses?'지출 확인됨 ✓':'지출 확인 완료')+'</button><button class="s4-btn" data-r135-review="fixed">'+(p.review?.fixed?'고정지출 확인됨 ✓':'고정지출 확인 완료')+'</button></div><label class="s2-check"><input id="r135-report-ack" type="checkbox">이번 달 자료와 급여를 모두 확인했어요.</label><label class="s2-field">정정 이유 (재마감할 때 필수)<input class="field-input" id="r135-report-reason" maxlength="1000"></label><button class="s4-btn full" data-r135-close-month>확인하고 리포트 마감·정정</button>';if(r135Cap('export'))h+='<button class="s4-btn full" data-r135-export>리포트 CSV 저장</button>';return h;}
@@ -7154,9 +7322,9 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
   function r134(){const key=(state.authProfile?.user_id||state.myUsername)+':'+currentStoreId();if(state.r134?.key!==key)state.r134={key,page:null,id:null,loading:false,busy:false,dirty:false,data:null};return state.r134;}
   function r134SalesDetail(date){
-    const r=state.salesReports.find(r=>r.date===date);let h=r?s3Hero('총매출',escapeHtml(r.managerName||'')+(r.submittedAtRaw?' · '+new Date(r.submittedAtRaw).toLocaleString('ko-KR'):''),s3Money(r.totalSales)):'<p class="s3-warning">아직 매출이 등록되지 않았어요.</p>';
+    const r=state.salesReports.find(r=>r.date===date);let h=r?s3Hero('전체 실매출',escapeHtml(r.managerName||'')+(r.submittedAtRaw?' · '+new Date(r.submittedAtRaw).toLocaleString('ko-KR'):''),s3Money(ManeeSales.recorded(r))):'<p class="s3-warning">아직 매출이 등록되지 않았어요.</p>';
     const items=(label,rows,total)=>'<h4 class="r134-detail-title">'+label+' · '+s3Money(total)+'</h4>'+(rows?.length?rows.map(it=>s3Row(it.note||'내용 없음',s3Money(it.amount))).join(''):'<p class="s3-note">등록된 내역이 없어요.</p>');
-    if(r){h+=s3Row('할인',s3Money(r.discount))+s3Row('반품',s3Money(r.refund))+(r.refundReason?s3Row('반품 사유',escapeHtml(r.refundReason)):'')+s3Row('실매출',s3Money(r.netSales))+'<h4 class="r134-detail-title">결제·현금 정산</h4>'+s3Row('현금매출',s3Money(r.cashSales))+items('현금지출',r.cashExpenseItems,r.expense)+items('계좌이체',r.bankTransferItems,r.bankTransfer)+s3Row('실현금매출',s3Money(r.actualCash),'','','현금매출 − 현금지출 − 계좌이체')+s3Row('카드매출',s3Money(r.cardSales))+s3Row('전자화폐',s3Money(r.emoneySales),'','','지역화폐·온누리상품권 등')+items('카드지출',r.cardExpenseItems,r.cardExpense)+s3Row('시재',s3Money(r.till))+'<h4 class="r134-detail-title">배달매출</h4>'+s3Row('배민',s3Money(r.deliveryBaemin))+s3Row('쿠팡',s3Money(r.deliveryCoupang))+s3Row('요기요',s3Money(r.deliveryYogiyo));}
+    if(r){h+=s3Row('포스 총매출',s3Money(r.totalSales))+s3Row('할인',s3Money(r.discount))+s3Row('반품',s3Money(r.refund))+(r.refundReason?s3Row('반품 사유',escapeHtml(r.refundReason)):'')+s3Row(r.salesCalcVersion===2?'포스 실매출':'기존 기록 실매출',s3Money(r.netSales))+s3Row('추가 배달매출',r.salesCalcVersion===2?s3Money(r.additionalDeliverySales):'기존 기준')+s3Row('포스 배달 별도 결제수단',s3Money(r.posDeliveryTender||0))+'<h4 class="r134-detail-title">결제·현금 정산</h4>'+s3Row('현금매출',s3Money(r.cashSales))+items('현금지출',r.cashExpenseItems,r.expense)+items('계좌이체',r.bankTransferItems,r.bankTransfer)+s3Row('실현금매출',s3Money(r.actualCash),'','','현금매출 − 현금지출 − 계좌이체')+s3Row('카드매출',s3Money(r.cardSales))+s3Row('전자화폐',s3Money(r.emoneySales),'','','지역화폐·온누리상품권 등')+items('카드지출',r.cardExpenseItems,r.cardExpense)+s3Row('시재',s3Money(r.till))+'<h4 class="r134-detail-title">배달매출</h4>'+s3Row('배민',s3Money(r.deliveryBaemin))+s3Row('쿠팡',s3Money(r.deliveryCoupang))+s3Row('요기요',s3Money(r.deliveryYogiyo));}
     h+=s3Row('이 날 지출',r135Scoped()&&!r135Cap('reportView')?'조회 권한 없음':state.reportDataFailed?.has('지출')?'확인 필요':s3Money(state.expenseEntries.filter(e=>e.date===date).reduce((a,e)=>a+e.amount,0)),r135Scoped()&&!r135Cap('reportView')?'':'day-expenses',date)+s3Row('이 날 근무 확인','상세','day-attendance',date);
     if(r){[['정산표 사진','settlementPhotos'],['지출영수증 사진','receiptPhotos']].forEach(([label,key])=>{h+='<h4 class="r134-detail-title">'+label+'</h4>'+renderPhotoGrid(r[key]||[],key,false);});h+='<h4 class="r134-detail-title">특이사항</h4><p style="white-space:pre-wrap;overflow-wrap:anywhere">'+escapeHtml(r.note||'등록된 내용이 없어요.')+'</p><h4 class="r134-detail-title">특이사항 첨부</h4>'+renderPhotoGrid(r.notePhotos||[],'notePhotos',false);}
     return h+s3Button('매출·지출 작성·수정','edit-sale',date,true);
@@ -7235,11 +7403,11 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const alive=()=>state.s3===u&&u.recent7===task&&state.authProfile?.user_id===uid&&currentStoreId()===sid&&u.key===(uid||'')+':'+sid+':'+monthKey()&&r138RecentDays().join(',')===key;
     try{
       if(!db||!uid||!sid)throw Error('로그인이 필요해요.');
-      const {data,error}=await db.from('sales_reports').select('date,total_sales').eq('store_id',sid).gte('date',days[0]).lte('date',days[6]);
+      const {data,error}=await db.from('sales_reports').select('date,total_sales,net_sales,sales_calc_version,overall_net_sales,additional_delivery_sales').eq('store_id',sid).gte('date',days[0]).lte('date',days[6]);
       if(error||!Array.isArray(data))throw error||Error('조회 실패');
       if(!alive())return;
       if(data.some(r=>!days.includes(r.date)||r.total_sales==null||!Number.isFinite(Number(r.total_sales))||Number(r.total_sales)<0))throw Error('매출 자료 확인 필요');
-      task.rows=data.map(r=>({date:r.date,totalSales:Number(r.total_sales)}));
+      task.rows=data.map(r=>({date:r.date,totalSales:ManeeSales.recorded(r)}));
     }catch(e){if(alive())task.error=true;}
     finally{task.loading=false;if(alive()&&state.role==='storeOwner'&&state.section==='sales'&&state.salesSectionTab==='sales')render();}
   }
@@ -7248,7 +7416,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const rows=ready?recent.rows:[],max=Math.max(1,...rows.map(r=>r.totalSales));
     if(!days.includes(u.trend))u.trend=days.at(-1);
     const selected=rows.find(r=>r.date===u.trend),status=ready?(selected?s3Money(selected.totalSales):u.trend>bizToday()?'예정':'미등록'):failed?'조회 실패':'불러오는 중';
-    let h='<section class="s3-card"><h3>최근 7일 흐름</h3><p class="s3-note">'+days[0].slice(5).replace('-','/')+' ~ '+days[6].slice(5).replace('-','/')+' · 총매출 기준</p><div class="s3-trend" aria-live="polite">'+u.trend.slice(5).replace('-','월 ')+'일 <strong>'+status+'</strong></div>';
+    let h='<section class="s3-card"><h3>최근 7일 흐름</h3><p class="s3-note">'+days[0].slice(5).replace('-','/')+' ~ '+days[6].slice(5).replace('-','/')+' · 전체 실매출 기준</p><div class="s3-trend" aria-live="polite">'+u.trend.slice(5).replace('-','월 ')+'일 <strong>'+status+'</strong></div>';
     if(failed)h+='<p class="r138-load-error" role="alert">7일 매출을 확인하지 못했어요. '+s3Button('다시 시도','recent-retry')+'</p>';
     h+='<div class="s3-chart'+(ready?'':' r138-chart-unavailable')+'">';
     for(const d of days){const r=rows.find(r=>r.date===d),v=r?.totalSales||0;h+='<button type="button" data-s3="trend" data-id="'+d+'" aria-label="'+d+' '+(ready?(r?s3Money(v):'미등록'):failed?'조회 실패':'불러오는 중')+'" aria-pressed="'+(u.trend===d)+'" class="'+(u.trend===d?'active':'')+'"><span><i style="height:'+(ready&&r?Math.max(4,v/max*100):0)+'%"></i></span>'+['일','월','화','수','목','금','토'][new Date(d+'T12:00:00Z').getUTCDay()]+'<small>'+Number(d.slice(-2))+'</small></button>';}
@@ -7257,15 +7425,15 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   function renderSector3Sales(){
     if(state.showOwnerSalesForm)return renderSalesReportForm();
     const u=sector3(),s=s3Stats(),today=bizToday(),current=today.startsWith(monthKey());if(s.salesBad)return s3Month()+s3Error();
-    let h=s3Month()+'<section class="s3-card r134-calendar-card"><p class="owner-note">'+state.monthNum+'월 등록 매출</p><strong class="r134-month-total">'+s3Money(s.sales.grossSales)+'</strong><p class="r134-month-expense">이번 달 지출 <b>'+(s.expenseBad?'확인 필요':s3Money(s.expense))+'</b></p><div class="r134-sales-calendar">'+['월','화','수','목','금','토','일'].map(d=>'<span class="r134-dow">'+d+'</span>').join('');
+    let h=s3Month()+'<section class="s3-card r134-calendar-card"><p class="owner-note">'+state.monthNum+'월 등록 매출</p><strong class="r134-month-total">'+s3Money(s.sales.overallNetSales)+'</strong><p class="r134-month-expense">이번 달 지출 <b>'+(s.expenseBad?'확인 필요':s3Money(s.expense))+'</b></p><div class="r134-sales-calendar">'+['월','화','수','목','금','토','일'].map(d=>'<span class="r134-dow">'+d+'</span>').join('');
     const lead=firstWeekdayMon0(state.monthYear,state.monthNum);for(let i=0;i<lead;i++)h+='<span></span>';
-    for(let n=1;n<=daysInMonth(state.monthYear,state.monthNum);n++){const d=monthKey()+'-'+pad(n),r=state.salesReports.find(r=>r.date===d),future=d>today,closed=!state.calendarFailed&&storeClosedOn(d,state.businessCalendar),missing=!future&&!closed&&!r,expense=state.expenseEntries.filter(e=>e.date===d).reduce((a,e)=>a+e.amount,0);h+='<button type="button" data-s3="day" data-id="'+d+'" class="'+(missing?'missing ':'')+(closed?'closed ':'')+(d===today?'today':'')+'"'+(future?' disabled':'')+' aria-label="'+d+' '+(r?'매출 '+s3Money(r.totalSales):future?'예정':closed?'휴무':'매출 미보고')+'"><b>'+n+'</b>'+(r?'<span class="sale">매출 '+Math.trunc(r.totalSales/10000)+'</span>':'<span>'+(future?'예정':closed?'휴무':'미보고')+'</span>')+(!future?'<span class="cost">지출 '+(s.expenseBad?'—':Math.trunc(expense/10000))+'</span>':'')+'</button>';}
+    for(let n=1;n<=daysInMonth(state.monthYear,state.monthNum);n++){const d=monthKey()+'-'+pad(n),r=state.salesReports.find(r=>r.date===d),future=d>today,closed=!state.calendarFailed&&storeClosedOn(d,state.businessCalendar),missing=!future&&!closed&&!r,expense=state.expenseEntries.filter(e=>e.date===d).reduce((a,e)=>a+e.amount,0);h+='<button type="button" data-s3="day" data-id="'+d+'" class="'+(missing?'missing ':'')+(closed?'closed ':'')+(d===today?'today':'')+'"'+(future?' disabled':'')+' aria-label="'+d+' '+(r?'매출 '+s3Money(ManeeSales.recorded(r)):future?'예정':closed?'휴무':'매출 미보고')+'"><b>'+n+'</b>'+(r?'<span class="sale">매출 '+Math.trunc(ManeeSales.recorded(r)/10000)+'</span>':'<span>'+(future?'예정':closed?'휴무':'미보고')+'</span>')+(!future?'<span class="cost">지출 '+(s.expenseBad?'—':Math.trunc(expense/10000))+'</span>':'')+'</button>';}
     h+='</div><p class="r134-legend"><i></i> 매출 미보고 <span>단위: 만원 · 1만원 미만 버림</span></p><p class="owner-note">날짜를 누르면 원 단위 전체 내역을 볼 수 있어요.</p></section>';
     h+=r138RecentChart()+s3Button('오늘 매출·지출 등록하기','edit-today',today,true);return '<div class="s3">'+h+'</div>';
   }
   function renderSector3Expenses(){const u=sector3(),s=s3Stats();if(s.expenseBad)return s3Month()+s3Error();let h=s3Month()+s3Hero(state.monthNum+'월 지출 합계','미결제 '+s3Money(state.expenseEntries.filter(e=>e.paymentStatus==='unpaid').reduce((a,e)=>a+e.amount,0))+' · 지출일 기준으로 한 번 반영',s3Money(s.expense),s3Button('+ 지출 등록','expense-new','',true))+'<div class="s3-tools">'+s3Button('거래처·지출처 관리','vendors')+'<button id="export-expense-excel-btn" class="s3-btn">엑셀 저장</button></div><div class="s3-tools">'+s3Button('거래처별','group','vendor',u.group==='vendor')+s3Button('날짜별','group','date',u.group==='date')+'</div><section class="s3-card">';const groups=new Map();state.expenseEntries.forEach(e=>{const k=u.group==='date'?e.date:e.vendorId||e.description;if(!groups.has(k))groups.set(k,{label:u.group==='date'?e.date:(state.s3Vendors||[]).find(v=>v.id===e.vendorId)?.name||e.description,rows:[]});groups.get(k).rows.push(e);});[...groups].sort((a,b)=>u.group==='date'?b[0].localeCompare(a[0]):b[1].rows.reduce((a,e)=>a+e.amount,0)-a[1].rows.reduce((a,e)=>a+e.amount,0)).forEach(([k,g])=>h+=s3Row(g.label,s3Money(g.rows.reduce((a,e)=>a+e.amount,0)),'expense-group',k,g.rows.length+'건'));return '<div class="s3">'+h+(groups.size?'':'<p>등록된 지출이 없어요.</p>')+'</section></div>';}
   function s3Ratio(kind,amount,s){
-    const bad=s.salesBad||(kind==='labor'?s.payBad:s.expenseBad),pct=!bad&&s.sales.grossSales>0?amount/s.sales.grossSales*100:null;
+    const bad=s.salesBad||(kind==='labor'?s.payBad:s.expenseBad),pct=!bad&&s.sales.overallNetSales>0?amount/s.sales.overallNetSales*100:null;
     const v=bad?{state:'none'}:kind==='food'?foodRatioVerdict(state.store,pct):kind==='labor'?laborRatioVerdict(state.store,pct):{state:'neutral'};
     return '<span class="s3-ratio '+v.state+'">'+(pct==null?'—':pct.toFixed(1)+'%')+(kind==='expense'?'':('<small>'+r138RatioLabel(v)+'</small>'))+'</span>';
   }
@@ -7275,18 +7443,21 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(closed.length&&!u.amend)h+='<p>마감 완료 · 버전 '+closed[0].revision+'</p>'+s3Button('마감 후 수정','reopen');else{h+='<label class="s3-ack"><input type="checkbox" id="month-close-confirm"> 이번 달 내역과 중복 지출을 모두 확인했어요.</label>'+(closed.length?'<label>수정 이유<input class="field-input" id="month-close-reason" minlength="5" maxlength="1000" placeholder="수정 이유를 5자 이상 입력해 주세요"></label>':'')+'<button class="s3-btn primary full" id="month-close-btn"'+(pct<100||monthKey()+'-'+pad(daysInMonth(state.monthYear,state.monthNum))>bizToday()||state.monthClosing?' disabled':'')+'>'+(closed.length?'새 버전으로 마감':'마감하고 PDF 저장')+'</button>';}
     return h+'<div class="s3-tools"><button id="current-report-pdf" class="s3-btn">잠정 PDF 저장</button><button id="current-report-excel" class="s3-btn">엑셀 저장</button></div>'+renderReportExportStatus()+'</section>';
   }
-  function renderSector3Report(){if(state.showVatDetail)return renderVatDetail();const s=s3Stats(),money=(bad,n)=>bad?'확인 필요':s3Money(n),bad=s.salesBad||s.expenseBad||s.payBad||s.fixedBad;let h=s3Month()+s3Hero('지출 기준 예상 수익','입력된 매출·비용 기준 · 실제 순이익과 다를 수 있어요.',money(bad,s.profit))+'<section class="s3-card s3-calculation"><h3>수익 계산</h3>'+s3ProfitRow('총매출',money(s.salesBad,s.sales.grossSales),'monthly-sales','','gross')+s3ProfitRow('할인·반품',money(s.salesBad,s.sales.discount+s.sales.refund),'adjustments')+s3ProfitRow('실매출',money(s.salesBad,s.sales.netSales),'monthly-sales','','net')+s3ProfitRow('지출비용',money(s.expenseBad,s.expense),'expenses',s3Ratio('expense',s.expense,s))+s3ProfitRow('식자재비',money(s.expenseBad,s.food),'expenses',s3Ratio('food',s.food,s),'r138-subcost')+s3ProfitRow('기타 지출',money(s.expenseBad,s.expense-s.food),'expenses','','r138-subcost')+s3ProfitRow('인건비',money(s.payBad,s.pay.netPay),'labor',s3Ratio('labor',s.pay.netPay,s))+s3ProfitRow('고정지출',money(s.fixedBad,s.fixed),'fixed')+'<p class="s3-note">기타 지출은 미분류 포함 · 비율은 총매출 대비예요. 설정 기준: 식자재·주류·음료 '+formatLimit(foodRatioLimit(state.store))+'% · 인건비 '+formatLimit(laborRatioLimit(state.store))+'%</p><details class="s3-note"><summary>계산 기준 보기</summary><p>실매출에서 지출·세후급여·고정지출을 차감해요. 보험료·원천세 납부액은 지출에서 한 번만 반영해요. 통장 잔액과는 다를 수 있어요.</p></details></section>'+(bad?s3Error():'')+s3Completion(s);let archive=renderClosingControls();archive=archive.slice(archive.indexOf('<section class="day-panel report-history"')).replaceAll('아직 마감한 보고서가 없어요','보관된 월간 리포트가 없어요').replaceAll('마감한 보고서','월간 리포트 보관함').replaceAll('이전 보고서','이전 리포트');return '<div class="s3">'+h+archive+renderVatSummaryCard()+'</div>';}
+  function renderSector3Report(){if(state.showVatDetail)return renderVatDetail();const s=s3Stats(),money=(bad,n)=>bad?'확인 필요':s3Money(n),bad=s.salesBad||s.expenseBad||s.payBad||s.fixedBad;let h=s3Month()+s3Hero('지출 기준 예상 수익','입력된 매출·비용 기준 · 실제 순이익과 다를 수 있어요.',money(bad,s.profit))+'<section class="s3-card s3-calculation"><h3>수익 계산</h3>'+s3ProfitRow('포스 총매출',money(s.salesBad,s.sales.grossSales),'monthly-sales','','gross')+s3ProfitRow('할인',money(s.salesBad,s.sales.discount),'adjustments')+s3ProfitRow('반품 (기록용)',money(s.salesBad,s.sales.refund),'adjustments')+s3ProfitRow('포스 실매출',money(s.salesBad,s.sales.posNet),'monthly-sales')+s3ProfitRow('추가 배달매출',money(s.salesBad,s.sales.additional),'monthly-sales')+s3ProfitRow('전체 실매출',money(s.salesBad,s.sales.netSales),'monthly-sales','','net')+s3ProfitRow('지출비용',money(s.expenseBad,s.expense),'expenses',s3Ratio('expense',s.expense,s))+s3ProfitRow('식자재비',money(s.expenseBad,s.food),'expenses',s3Ratio('food',s.food,s),'r138-subcost')+s3ProfitRow('기타 지출',money(s.expenseBad,s.expense-s.food),'expenses','','r138-subcost')+s3ProfitRow('인건비',money(s.payBad,s.pay.netPay),'labor',s3Ratio('labor',s.pay.netPay,s))+s3ProfitRow('고정지출',money(s.fixedBad,s.fixed),'fixed')+'<p class="s3-note">기타 지출은 미분류 포함 · 비율은 전체 실매출 대비예요. 설정 기준: 식자재·주류·음료 '+formatLimit(foodRatioLimit(state.store))+'% · 인건비 '+formatLimit(laborRatioLimit(state.store))+'%</p><details class="s3-note"><summary>계산 기준 보기</summary><p>실매출에서 지출·세후급여·고정지출을 차감해요. 보험료·원천세 납부액은 지출에서 한 번만 반영해요. 통장 잔액과는 다를 수 있어요.</p></details></section>'+(bad?s3Error():'')+s3Completion(s);let archive=renderClosingControls();archive=archive.slice(archive.indexOf('<section class="day-panel report-history"')).replaceAll('아직 마감한 보고서가 없어요','보관된 월간 리포트가 없어요').replaceAll('마감한 보고서','월간 리포트 보관함').replaceAll('이전 보고서','이전 리포트');return '<div class="s3">'+h+archive+renderVatSummaryCard()+'</div>';}
   async function s3Review(action='get'){const u=sector3(),alive=reportActionGuard();if(u.reviewLoading)return;u.reviewLoading=true;try{const r=await db.rpc('manee_sector3_review',{p_store_id:currentStoreId(),p_month_key:monthKey(),p_action:action});if(r.error||!r.data)throw r.error;if(alive()){u.review=r.data;u.reviewError=false;}}catch(e){if(alive()){u.review=null;u.reviewError=true;}}finally{u.reviewLoading=false;u.reviewLoaded=true;}}
   function s3FormState(){return JSON.stringify([state.salesDraft,sector3().staged]);}
   function s3BatchForm(){return '<section class="s3 s3-card"><div class="s3-heading"><h3>같은 날 지출</h3>'+s3Button('+ 지출 추가','stage-new')+'</div><p class="s3-note">매출과 함께 저장해요. 이미 등록된 지출은 다시 추가하지 마세요.</p>'+s3ExpenseRows(state.expenseEntries.filter(e=>e.date===state.salesEditDate),false)+sector3().staged.map((e,i)=>s3Row(e.description,s3Money(e.amount),'stage-edit',String(i),'저장 대기 · '+s3Payment(e))).join('')+'</section>';}
   function s3ExpenseFields(d,stage){return (d.id&&state.role==='storeOwner'?'<div class="r136-owner-author"><p>등록자 '+escapeHtml(d.createdByName||'이전 기록 · 미기록')+' · '+r136When(d.createdAt)+'</p>'+r136Button('등록 내역·영수증·확인 상태','owner-expense',d.id,'full')+'</div>':'')+'<form id="s3-expense"><label>지출일<input name="date" type="date" required max="'+bizToday()+'" value="'+escapeHtml(d.date||state.salesEditDate||bizToday())+'"'+(stage?' readonly':'')+'></label><label>거래처·지출처<select name="vendorId" required><option value="">선택해 주세요</option>'+state.vendors.map(v=>'<option value="'+v.id+'"'+(v.id===d.vendorId?' selected':'')+'>'+escapeHtml(v.name)+'</option>').join('')+((state.s3Vendors||[]).filter(v=>v.archivedAt&&v.id===d.vendorId).map(v=>'<option value="'+v.id+'" selected>'+escapeHtml(v.name)+' (삭제된 거래처)</option>').join(''))+'</select></label>'+s3Button('거래처 등록','vendor-new')+'<label>이번 지출 분류<select name="category">'+vendorCategoryOptions(d.category||'',false)+'</select></label><p class="s3-note">거래처 기본 분류를 불러와요. 이번 내역만 바꿀 수 있어요.</p><label>금액<input name="amount" type="number" step="1" required value="'+(d.amount??'')+'" placeholder="원 · 환입은 음수"></label><div class="s3-fields"><label>결제수단<select name="paymentMethod">'+Object.entries({cash:'현금',card:'카드',transfer:'계좌이체',month_end:'월말결제',unknown:'미기록'}).map(([v,l])=>'<option value="'+v+'"'+(v===(d.paymentMethod||'card')?' selected':'')+'>'+l+'</option>').join('')+'</select></label><label>결제상태<select name="paymentStatus">'+Object.entries({paid:'결제 완료',unpaid:'미결제',unknown:'미기록'}).map(([v,l])=>'<option value="'+v+'"'+(v===(d.paymentStatus||'paid')?' selected':'')+'>'+l+'</option>').join('')+'</select></label></div><p class="s3-note">월말결제도 지출일에 비용으로 반영해요. 결제 완료로 변경해도 비용이 추가되지 않아요.</p><label>비고<input name="memo" maxlength="1000" value="'+escapeHtml(d.memo||'')+'"></label><button type="submit" class="s3-btn primary full">'+(stage?'함께 저장할 목록에 추가':'지출 저장')+'</button>'+(d.stageIndex!=null?s3Button('목록에서 삭제','stage-delete',String(d.stageIndex)):'')+'</form>';}
   function renderSector3Sheet(){
-    if(state.role!=='storeOwner')return '';const u=sector3(),t=u.stack.at(-1);if(!t)return '';const type=t.type,id=t.id,s=s3Stats();let title='',h='';
+    const u=sector3(),t=u.stack.at(-1);if(!t)return '';
+    const stageAccess=state.role==='staff' && state.staffView==='salesReport' && r135Scoped() && r135Cap('salesWrite') && ['stage-new','stage-edit'].includes(t.type);
+    if(state.role!=='storeOwner'&&!stageAccess)return '';
+    const type=t.type,id=t.id,s=stageAccess?null:s3Stats();let title='',h='';
     if(type==='day'){title=formatDateLabel(id)+' 매출 상세';h=r134SalesDetail(id);
     }else if(type==='calendar'){title='날짜별 매출';const lead=firstWeekdayMon0(state.monthYear,state.monthNum);h='<div class="s3-calendar">'+['월','화','수','목','금','토','일'].map(l=>'<small>'+l+'</small>').join('')+(lead?'<span style="grid-column:span '+lead+'"></span>':'');for(let n=1;n<=daysInMonth(state.monthYear,state.monthNum);n++){const d=monthKey()+'-'+pad(n);h+='<button data-s3="day" data-id="'+d+'"'+(d>bizToday()?' disabled':'')+'>'+n+'<small>'+(state.salesReports.some(r=>r.date===d)?'●':'')+'</small></button>';}h+='</div><p class="s3-note">● 매출 등록 · 날짜를 눌러 상세 확인</p>';
     }else if(['expenses','day-expenses','expense-group','review-expenses'].includes(type)){title=type==='day-expenses'?formatDateLabel(id)+' 지출':type==='review-expenses'?'지출 확인':'지출 상세';const rows=type==='day-expenses'?state.expenseEntries.filter(e=>e.date===id):type==='expense-group'?state.expenseEntries.filter(e=>u.group==='date'?e.date===id:(e.vendorId||e.description)===id):state.expenseEntries;h=s.expenseBad?s3Error():s3Hero('합계',rows.length+'건',s3Money(rows.reduce((a,e)=>a+e.amount,0)))+s3ExpenseRows(rows);if(type==='review-expenses'&&!s.expenseBad)h+=s3Button('지출을 확인했어요','confirm-expenses','',true);
-    }else if(type==='adjustments'){title='할인·반품 내역';h=state.salesReports.filter(r=>r.discount||r.refund).sort((a,b)=>b.date.localeCompare(a.date)).map(r=>s3Row(formatDateLabel(r.date),s3Money((r.discount||0)+(r.refund||0)),'day',r.date,'할인 '+s3Money(r.discount)+' · 반품 '+s3Money(r.refund)+(r.refundReason?' · '+r.refundReason:''))).join('')||'<p>이번 달 할인·반품이 없어요.</p>';
-    }else if(type==='monthly-sales'){title='월간 매출 내역';h=state.salesReports.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>s3Row(formatDateLabel(r.date),s3Money(r.totalSales),'day',r.date)).join('');
+    }else if(type==='adjustments'){title='할인·반품 내역';h=state.salesReports.filter(r=>r.discount||r.refund).sort((a,b)=>b.date.localeCompare(a.date)).map(r=>s3Row(formatDateLabel(r.date),s3Money(r.discount||0),'day',r.date,'할인 '+s3Money(r.discount)+' · 반품 '+s3Money(r.refund)+(r.refundReason?' · '+r.refundReason:''))).join('')||'<p>이번 달 할인·반품이 없어요.</p>';
+    }else if(type==='monthly-sales'){title='월간 매출 내역';h=state.salesReports.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(r=>s3Row(formatDateLabel(r.date),s3Money(ManeeSales.recorded(r)),'day',r.date)).join('');
     }else if(type==='labor'||type==='payroll'){title='인건비 내역';h=s.pay.people.map(p=>s3Row(p.crew.name,p.unknown?'확인 필요':s3Money(p.netPay),'','',p.confirmed?'실제 세후급여 확정':'추정 급여')).join('')||'<p>급여 대상이 없어요.</p>';if(type==='payroll')h+=s3Button('직원 급여 확인으로 이동','go-payroll');
     }else if(type==='day-attendance'){title='근태 확인';h=state.attendance.filter(a=>a.date===id).map(a=>s3Row(state.crew.find(c=>c.id===a.crewId)?.name||'직원',(a.checkIn||'—')+' ~ '+(a.checkOut||'—'),'','',a.confirmed?'확인 완료':'확인 필요')).join('')||'<p>등록된 근무가 없어요.</p>';
     }else if(type==='fixed'||type==='review-fixed'){title='고정지출';h=s.fixedBad?s3Error():s3Row('합계',s3Money(s.fixed))+state.fixedExpenses.map(f=>s3Row(f.name,s3Money(f.amount))).join('');if(type==='review-fixed'&&!s.fixedBad)h+=s3Button('고정지출 수정','fixed-manage')+s3Button('고정지출을 확인했어요','confirm-fixed','',true);
@@ -7397,7 +7568,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   function renderSector4More(){
     if(state.section==='settings')return ownerSubHeader('매장 설정')+s4Settings();
     if(state.section==='alerts')return '<div class="owner-subhead">'+s4Button('‹','alerts-back','','owner-back')+'<h2>알림함</h2></div>'+'<div class="s4">'+s4Hint('확인할 일과 본사 공지를 한곳에서 확인해요.')+renderNotifDetails()+'<div class="s4-card"><h3>매니 본사 공지</h3>'+((state.ownerHqNotices||[]).map(a=>s4Line(a.title,String(a.created_at).slice(0,10),'notice-detail','hq:'+a.id)).join('')||s4Hint('새 본사 공지가 없어요.'))+'</div></div>';
-    return '<h2>더보기</h2><div class="s4 r135-more"><h3 class="s4-section-label">내 계정·구독</h3><div class="owner-menu">'+s4Line('내 계정','회원정보 · 휴대폰 인증 · 간편계정 연결','account')+'<button id="native-subscription-btn">매니 구독<span>›</span></button></div><h3 class="s4-section-label">매장관리</h3><div class="owner-menu">'+ownerRouteButton('매장 설정<span>›</span>','settings',null,false)+'<button data-owner-setup-resume>매장 준비 가이드<span>›</span></button></div><h3 class="s4-section-label">도움말</h3><div class="owner-menu">'+s4Line('고객센터 / 운영정책','궁금한 점 검색 · 자주 묻는 질문 · 문의','support')+ownerRouteButton('알림 모아보기<span>›</span>','alerts',null,false)+s4Line('알림 수신 설정','이 기기로 받을 알림','setting','notifications')+'<button id="native-settings-btn">앱 정보<span>›</span></button></div>'+s4Hint('매니 1.45')+'</div>';
+    return '<h2>더보기</h2><div class="s4 r135-more"><h3 class="s4-section-label">내 계정·구독</h3><div class="owner-menu">'+s4Line('내 계정','회원정보 · 휴대폰 인증 · 간편계정 연결','account')+'<button id="native-subscription-btn">매니 구독<span>›</span></button></div><h3 class="s4-section-label">매장관리</h3><div class="owner-menu">'+ownerRouteButton('매장 설정<span>›</span>','settings',null,false)+'<button data-owner-setup-resume>매장 준비 가이드<span>›</span></button></div><h3 class="s4-section-label">도움말</h3><div class="owner-menu">'+s4Line('고객센터 / 운영정책','궁금한 점 검색 · 자주 묻는 질문 · 문의','support')+ownerRouteButton('알림 모아보기<span>›</span>','alerts',null,false)+s4Line('알림 수신 설정','이 기기로 받을 알림','setting','notifications')+installMeasurementSettingsButton()+'<button id="native-settings-btn">앱 정보<span>›</span></button></div>'+s4Hint('매니 1.45')+'</div>';
   }
   function s4Draft(t,d){if(!t.draft){t.draft=d;t.original=JSON.stringify(d);}return t.draft;}
   function s4FindNotice(id){const [source,aid]=id.split(':');return source==='hq'?{...(state.ownerHqNotices||[]).find(a=>String(a.id)===aid),source}:(state.announcements||[]).find(a=>String(a.id)===aid);}
@@ -7413,7 +7584,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const d=s4Draft(t,{value:t.id==='cutoff'?String(storeCutoffHour(state.store)):t.id==='manager'?String(managerDashboardEnabled(state.store)):String(t.id==='labor'?laborRatioLimit(state.store)??'':foodRatioLimit(state.store)??'')});
     let h='<form id="s4-form">';if(t.id==='cutoff')h+=s4Hint('설정 시각 전까지는 전날 영업일로 기록돼요. 출퇴근·매출·체크리스트 날짜에 함께 적용해요.')+s4Select('전날 영업일로 보는 기준','value',d.value,Array.from({length:24},(_,h)=>[h,h+'시']));
     else if(t.id==='manager')return {title:labels[t.id],html:s4Hint('직원 → 직원관리 → 매니저 권한 설정에서 직원별 열람 범위와 업무 권한을 설정해 주세요.')};
-    else h+=s4Hint('총매출 대비 비율이 이 기준을 넘으면 관리 필요로 표시해요.')+s4Field('경고 기준 (%)','value',d.value,'number','required min="1" max="100" step="0.1"');
+    else h+=s4Hint('전체 실매출 대비 비율이 이 기준을 넘으면 관리 필요로 표시해요.')+s4Field('경고 기준 (%)','value',d.value,'number','required min="1" max="100" step="0.1"');
     return {title:labels[t.id],html:h+s4SaveLabel('설정 저장')+'</form>'};
   }
   function renderSector4Sheet(){const u=sector4(),t=s4Top();if(!t)return '';let title='',h='';
@@ -8484,7 +8655,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   function r136ReadExpense(){const f=document.getElementById('r136-expense-form'),t=r136().sheet;if(!f||!t)return;const data=new FormData(f);for(const k of ['date','vendor_id','category','amount','payment_method','payment_status','memo'])t.draft[k]=String(data.get(k)||'');}
   function r136ExpenseForm(t){
     const d=t.draft,u=r136(),opts=(map,v)=>Object.entries(map).map(([k,l])=>'<option value="'+k+'"'+(v===k?' selected':'')+'>'+l+'</option>').join('');
-    return '<p class="r136-note">'+escapeHtml(state.store)+' · 등록자 '+escapeHtml(state.authProfile?.display_name||state.myUsername||'나')+'</p><form id="r136-expense-form"><label>지출일<input type="date" name="date" required max="'+todayKey()+'" value="'+escapeHtml(d.date)+'"></label><label>거래처·지출처<select name="vendor_id" required><option value="">선택해 주세요</option>'+u.vendors.map(v=>'<option value="'+v.id+'"'+(v.id===d.vendor_id?' selected':'')+'>'+escapeHtml(v.name)+'</option>').join('')+'</select></label>'+(!u.vendors.length?'<p class="r136-error">등록된 거래처가 없어요. 사장님께 거래처 등록을 요청해 주세요.</p>':'')+'<label>지출 분류<select name="category">'+vendorCategoryOptions(d.category,false)+'</select></label><label>금액<input type="number" inputmode="numeric" name="amount" min="1" max="2147483647" step="1" required placeholder="원" value="'+escapeHtml(String(d.amount))+'"></label><div class="s3-fields"><label>결제수단<select name="payment_method">'+opts({cash:'현금',card:'카드',transfer:'계좌이체',month_end:'월말결제'},d.payment_method)+'</select></label><label>결제상태<select name="payment_status">'+opts({paid:'결제 완료',unpaid:'미결제'},d.payment_status)+'</select></label></div><label>비고<textarea name="memo" maxlength="1000" rows="2" placeholder="사용한 내용이나 전달할 사항">'+escapeHtml(d.memo||'')+'</textarea></label><label>영수증 사진 (선택)<input id="r136-receipt" type="file" accept="image/jpeg,image/png"></label><p class="r136-note">JPG·PNG, 2MB 이하 · '+escapeHtml(d.receipt?.name||(d.has_receipt?'기존 영수증 유지':'사진을 첨부할 수 있어요.'))+'</p><button class="s3-btn primary full" type="submit"'+(u.busy?' disabled':'')+'>'+(u.busy?'저장 중…':'매장지출 저장')+'</button></form>'+r136DeleteButton(u.entries.find(e=>e.id===d.id));
+    return '<p class="r136-note">'+escapeHtml(state.store)+' · 등록자 '+escapeHtml(state.authProfile?.display_name||state.myUsername||'나')+'</p><form id="r136-expense-form"><label>지출일<input type="date" name="date" required max="'+todayKey()+'" value="'+escapeHtml(d.date)+'"></label><label>거래처·지출처<select name="vendor_id" required><option value="">선택해 주세요</option>'+u.vendors.map(v=>'<option value="'+v.id+'"'+(v.id===d.vendor_id?' selected':'')+'>'+escapeHtml(v.name)+'</option>').join('')+'</select></label>'+(!u.vendors.length?'<p class="r136-error">등록된 거래처가 없어요. 사장님께 거래처 등록을 요청해 주세요.</p>':'')+'<label>지출 분류<select name="category">'+vendorCategoryOptions(d.category,false)+'</select></label><label>금액<input type="number" inputmode="numeric" name="amount" min="1" max="2147483647" step="1" required placeholder="원" value="'+escapeHtml(String(d.amount))+'"></label><div class="s3-fields"><label>결제수단<select name="payment_method">'+opts({cash:'현금',card:'카드',transfer:'계좌이체',month_end:'월말결제'},d.payment_method)+'</select></label><label>결제상태<select name="payment_status">'+opts({paid:'결제 완료',unpaid:'미결제'},d.payment_status)+'</select></label></div><label>비고<textarea name="memo" maxlength="1000" rows="2" placeholder="사용한 내용이나 전달할 사항">'+escapeHtml(d.memo||'')+'</textarea></label><label>영수증 사진 (선택)<input id="r136-receipt" type="file" accept="image/*"></label><p class="r136-note">사진 크기를 자동으로 조정해요 · '+escapeHtml(d.receipt?.name||(d.has_receipt?'기존 영수증 유지':'사진을 첨부할 수 있어요.'))+'</p><button class="s3-btn primary full" type="submit"'+(u.busy?' disabled':'')+'>'+(u.busy?'저장 중…':'매장지출 저장')+'</button></form>'+r136DeleteButton(u.entries.find(e=>e.id===d.id));
   }
   function r136CanDeleteExpense(e){return state.role==='staff'&&!!e&&e.created_by_user_id===state.authProfile?.user_id&&!e.owner_confirmed_at;}
   function r136DeleteButton(e){return r136CanDeleteExpense(e)?r136Button('내 등록 내역 삭제','expense-delete',e.id,'full r136-delete'):'';}
@@ -8512,7 +8683,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     return '<div class="s3 s3-overlay r136-overlay"><section class="s3-sheet" role="dialog" aria-modal="true" aria-labelledby="r136-title"><header><h3 id="r136-title" tabindex="-1">'+title+'</h3><button type="button" class="s3-x" data-r136="close" aria-label="닫기"'+(u.busy?' disabled':'')+'>×</button></header><div class="s3-body">'+(t.error?'<p class="r136-error" role="alert">'+escapeHtml(t.error)+'</p>':'')+body+'</div></section></div>';
   }
   async function r136SaveExpense(){
-    const u=r136(),t=u.sheet;if(u.busy||!t?.draft)return;r136ReadExpense();const d={...t.draft};
+    const u=r136(),t=u.sheet;if(u.busy||!t?.draft)return;if(t.readingPhoto){showToast('사진을 준비 중이에요. 잠시 후 저장해 주세요.');return;}r136ReadExpense();const d={...t.draft};
     if(!/^\d+$/.test(d.amount)||Number(d.amount)<1||Number(d.amount)>2147483647){t.error='금액은 1원 이상의 정수로 입력해 주세요.';render();return;}
     u.busy=true;t.error=null;render();
     try{const saved=await r136Rpc(d.id?'edit':'create',d);if(u!==r136())return;if(!saved?.id)throw Error('저장 결과를 확인하지 못했어요.');u.month=d.date.slice(0,7);u.sheet=null;await r136LoadExpenses();if(u===r136())showToast('매장지출을 저장했어요. 사장님에게 등록자가 함께 표시돼요.');}
@@ -8559,7 +8730,21 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       if(a==='expense-confirm'){if(u.busy)return;u.busy=true;render();try{await r136Rpc('confirm',{id});if(u!==r136())return;await r136LoadExpenses();await loadExpenseEntries(state.store,monthKey());showToast('지출 확인 완료로 표시했어요.');}catch(e){if(u===r136()&&u.sheet)u.sheet.error=e.message;}finally{if(u===r136()){u.busy=false;render();}}}
     });
     const form=document.getElementById('r136-expense-form');if(form){form.oninput=()=>{r136ReadExpense();r136().sheet.dirty=true;};form.onchange=e=>{r136ReadExpense();const t=r136().sheet;t.dirty=true;if(e.target.name==='vendor_id'){t.draft.category=r136().vendors.find(v=>v.id===t.draft.vendor_id)?.default_category||'other';form.elements.category.value=t.draft.category;}if(e.target.name==='payment_method'&&t.draft.payment_method==='month_end'){t.draft.payment_status='unpaid';form.elements.payment_status.value='unpaid';}};form.onsubmit=e=>{e.preventDefault();void r136SaveExpense();};}
-    const file=document.getElementById('r136-receipt');if(file)file.onchange=async()=>{const u=r136(),t=u.sheet,f=file.files?.[0];if(!f)return;r136ReadExpense();try{if(!['image/jpeg','image/png'].includes(f.type)||f.size>2097152)throw Error('JPG·PNG 2MB 이하 사진을 선택해 주세요.');const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('사진을 읽지 못했어요.'));reader.readAsDataURL(f);});if(u!==r136()||u.sheet!==t)return;t.draft.receipt={name:f.name,type:f.type,data};t.dirty=true;t.error=null;render();}catch(e){if(u===r136()&&u.sheet===t){t.error=e.message;render();}}};
+    const file=document.getElementById('r136-receipt');
+    if(file)file.onchange=async()=>{
+      const u=r136(),t=u.sheet,f=file.files?.[0];if(!f)return;
+      r136ReadExpense();const task={};t.readingPhoto=task;
+      const current=()=>u===r136()&&u.sheet===t&&t.readingPhoto===task;
+      try{
+        const image=await compressImage(f,1600,0.80);
+        const data=image.slice(image.indexOf(',')+1);
+        if(!image.startsWith('data:image/jpeg;base64,')||!data||data.length>Math.ceil(2097152/3)*4)throw Error();
+        if(!current())return;
+        t.draft.receipt={name:(f.name||'영수증').replace(/\.[^/.]+$/,'').slice(0,90)+'.jpg',type:'image/jpeg',data};
+        t.dirty=true;t.error=null;
+      }catch{if(current())t.error='사진을 열 수 없어요. JPG·PNG 사진이나 화면 캡처를 선택해 주세요.';}
+      finally{if(current()){r136ReadExpense();t.readingPhoto=null;render();}}
+    };
   }
 
   // ---------- 직원·매니저 앱 (team shell) ----------
@@ -8588,7 +8773,8 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
   function teamClockCard(person){
     const openAtt = findOpenAttendance(state.myCrewId);
-    const todayAtt = openAtt || state.attendance.find(a=>a.date===bizToday() && a.crewId===state.myCrewId);
+    const dayIntervals=state.attendance.filter(a=>a.date===bizToday() && a.crewId===state.myCrewId).sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
+    const todayAtt = openAtt || dayIntervals.at(-1);
     const todayShift = state.shifts.find(s=>s.date===bizToday() && s.crewId===state.myCrewId);
     const chip = !todayAtt ? ['none','출근 전'] : (!todayAtt.checkOut ? ['ok','근무 중'] : ['none','근무 완료']);
     const endsNextDay = todayShift && todayShift.end && todayShift.start && todayShift.end<=todayShift.start;
@@ -8601,9 +8787,11 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       const crossed = todayAtt.date !== bizToday();
       html+='<p class="team-status">'+(crossed?(formatDateLabel(todayAtt.date)+' '+todayAtt.checkIn+'부터 근무 중이에요 (영업일이 바뀌었어요)'):(todayAtt.checkIn+'부터 근무 중이에요'))+'</p><button type="button" class="owner-primary" id="clock-out-btn">퇴근하기</button>';
     }else{
-      const h = hoursBetween(todayAtt.checkIn, todayAtt.checkOut);
-      html+='<p class="team-status">오늘 근무 완료 · '+todayAtt.checkIn+' – '+todayAtt.checkOut+' · 총 '+h.toFixed(1)+'시간</p><p class="team-sub">'+(todayAtt.confirmed?'매니저 근무확인 완료':'매니저 근무확인 대기 중이에요')+'</p>';
+      const h=dayIntervals.reduce((sum,a)=>sum+(a.checkOut?hoursBetween(a.checkIn,a.checkOut):0),0);
+      html+='<p class="team-status">최근 근무 · '+todayAtt.checkIn+' – '+todayAtt.checkOut+' · 오늘 합계 '+h.toFixed(1)+'시간</p><p class="team-sub">'+(todayAtt.confirmed?'매니저 근무확인 완료':'매니저 근무확인 대기 중이에요')+'</p>';
     }
+    if(todayAtt?.checkOut)html+='<button type="button" class="owner-primary" id="clock-in-btn">추가근무 출근하기</button>';
+    if(dayIntervals.length>1)html+='<ul aria-label="오늘 근무 구간">'+dayIntervals.map(a=>'<li>'+escapeHtml(a.checkIn||'')+' – '+escapeHtml(a.checkOut||'근무 중')+'</li>').join('')+'</ul>';
     return html+'</section>';
   }
   function teamEditedNotice(){
@@ -8676,7 +8864,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const foodKind = fv.state;
     const foodLimit = fv.state==='unknown' ? '기준을 조회하지 못했어요' : (fv.limit!==null ? formatLimit(fv.limit)+'% 이하가 기준' : formatLimit(foodRatioLimit(state.store)===null?DEFAULT_FOOD_RATIO_LIMIT:foodRatioLimit(state.store))+'% 이하가 기준');
     return '<section class="category team-card" aria-label="이번 달 매장 요약"><div class="team-card-head"><span class="team-card-title team-title-lg">이번 달 매장 요약</span><span class="team-sub team-mo">'+state.monthNum+'월 누적</span></div>'+
-      '<p class="team-sub" style="margin-top:10px">누적 매출</p><p class="team-big">'+sum.salesSum.toLocaleString()+'원</p><p class="team-sub">배달매출 '+sum.deliverySum.toLocaleString()+'원 (별도 집계)</p>'+
+      '<p class="team-sub" style="margin-top:10px">누적 전체 실매출</p><p class="team-big">'+sum.salesSum.toLocaleString()+'원</p><p class="team-sub">배달매출 '+sum.deliverySum.toLocaleString()+'원 (플랫폼 입력 합계)</p>'+
       '<div class="team-ratios">'+teamRatioCard('인건비율',sum.laborRatio,laborKind,laborLimitText)+teamRatioCard('식자재비율',sum.foodRatio,foodKind,foodLimit)+'</div>'+
       '<p class="team-legend"><span class="ok"><i></i>기준 이내</span><span class="over"><i></i>관리 필요</span><span class="none"><i></i>집계 전·판정 불가</span></p></section>';
   }
@@ -9014,6 +9202,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     html+='<button type="button" data-r134="contract" data-id="'+person.id+'">'+teamIcon('check')+'<span class="tm-text"><strong>내 근로계약서</strong><small>'+escapeHtml(state.store)+' · 작성본과 보관된 서류</small></span><span class="tm-chev">›</span></button>'; 
     html+=teamMenuRow('personal','user','내 개인정보','이름·연락처 관리')+teamMenuRow('connection','store','내 매장 연결','소속 매장·연결 상태·매장코드')+teamMenuRow('notifications','bell','알림 설정','출퇴근·예약 알림')+teamMenuRow('account','lock','내 계정','비밀번호·복구용 휴대폰·간편계정 연결');
     if(mgr) html+=teamMenuRow('settings','settings','매장 설정','매장 위치·영업일 기준 시간');
+    html+=installMeasurementSettingsButton();
     html+=teamMenuRow('help','help','사용법·문의','근무 기록과 사용 안내')+'</div>';
     html+='<button type="button" class="team-logout" id="switch-user-btn">로그아웃</button>';
     return html;
@@ -9200,7 +9389,8 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 
     // ---------- 출퇴근 + 오늘 예정 근무 (최상단, 가장 중요) ----------
     const openAtt = findOpenAttendance(state.myCrewId);
-    const todayAtt = openAtt || state.attendance.find(a=>a.date===bizToday() && a.crewId===state.myCrewId);
+    const dayIntervals=state.attendance.filter(a=>a.date===bizToday() && a.crewId===state.myCrewId).sort((a,b)=>(a.checkIn||'').localeCompare(b.checkIn||''));
+    const todayAtt = openAtt || dayIntervals.at(-1);
     const todayShift = state.shifts.find(s=>s.date===bizToday() && s.crewId===state.myCrewId);
     html += '<div class="s-card">';
     html += labelWithIcon('clock','출퇴근');
@@ -9216,8 +9406,9 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       html += '<p class="attend-status">'+statusText+'</p>';
       html += '<button class="clock-btn out" id="clock-out-btn">퇴근할게요</button>';
     }else{
-      const h = hoursBetween(todayAtt.checkIn, todayAtt.checkOut);
-      html += '<p class="attend-status">오늘 근무 완료 · '+todayAtt.checkIn+' – '+todayAtt.checkOut+' · 총 '+h.toFixed(1)+'시간</p>';
+      const h=dayIntervals.reduce((sum,a)=>sum+(a.checkOut?hoursBetween(a.checkIn,a.checkOut):0),0);
+      html += '<p class="attend-status">최근 근무 · '+todayAtt.checkIn+' – '+todayAtt.checkOut+' · 오늘 합계 '+h.toFixed(1)+'시간</p>';
+      html += '<button class="clock-btn in" id="clock-in-btn">추가근무 출근하기</button>';
       html += '<p class="crew-code-hint" style="margin-top:6px;">'+(todayAtt.confirmed ? "매니저 근무확인 완료" : "매니저 근무확인 대기 중이에요")+'</p>';
     }
     html += '</div>';
@@ -9335,15 +9526,17 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 
     html += '<div class="s-card">';
     const fieldDefsA = [
-      { key:"totalSales", label:"총매출" },
+      { key:"totalSales", label:"포스 총매출" },
       { key:"discount", label:"할인" },
       { key:"refund", label:"반품" },
       { key:"refundReason", label:"반품사유", type:"text" },
-      { key:"netSales", label:"순매출", computed:true },
+      { key:"netSales", label:"포스 실매출", computed:true },
       { key:"cashSales", label:"현금매출" }
     ];
     fieldDefsA.forEach(f=>{
       html += '<label style="display:block;font-size:12px;color:var(--ink-soft);font-weight:600;margin:10px 0 4px;">'+f.label+'</label>';
+      if(f.key==='totalSales')html+='<p class="owner-note">반품 차감 후, 할인 차감 전 금액을 입력해 주세요.</p>';
+      if(f.key==='refund')html+='<p class="owner-note">총매출에 이미 반영된 금액으로, 다시 차감하지 않아요.</p>';
       if(f.computed){
         html += '<input type="text" readonly id="sr-computed-'+f.key+'" value="'+Number(d[f.key]||0).toLocaleString()+'원" style="width:100%;border:1px solid var(--line);background:#EEF1F6;color:var(--ink-soft);border-radius:9px;padding:9px 12px;font-size:14px;font-family:inherit;">';
       }else if(f.type==="text"){
@@ -9407,13 +9600,13 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     html += '<input type="number" inputmode="numeric" class="sr-input" data-field="till" value="'+(d.till||"")+'" placeholder="원" style="width:100%;border:1px solid var(--line);background:var(--cream);border-radius:9px;padding:9px 12px;font-size:14px;font-family:inherit;color:var(--ink);">';
     html += '</div>';
 
-    html += '<div class="s-card"><p class="s-label">배달매출 (인건비율·지출비율 계산에서는 제외돼요)</p>';
-    const deliveryFieldDefs = [ { key:"deliveryBaemin", label:"배민" }, { key:"deliveryCoupang", label:"쿠팡" }, { key:"deliveryYogiyo", label:"요기요" } ];
+    html += '<div class="s-card"><p class="s-label">배달매출</p>';
+    const deliveryFieldDefs = [ { key:"deliveryBaemin", label:"배민" }, { key:"deliveryCoupang", label:"쿠팡이츠" }, { key:"deliveryYogiyo", label:"요기요" } ];
     deliveryFieldDefs.forEach(f=>{
       html += '<label style="display:block;font-size:12px;color:var(--ink-soft);font-weight:600;margin:10px 0 4px;">'+f.label+'</label>';
       html += '<input type="number" inputmode="numeric" class="sr-input" data-field="'+f.key+'" value="'+(d[f.key]||"")+'" placeholder="원" style="width:100%;border:1px solid var(--line);background:var(--cream);border-radius:9px;padding:9px 12px;font-size:14px;font-family:inherit;color:var(--ink);">';
     });
-    html += '</div>';
+    html += '</div>'+deliverySummaryHtml();
 
     if(state.role==='storeOwner'||r135Scoped())html+=s3BatchForm();else {
     html += '<div class="s-card"><p class="s-label">지출보고</p>';
@@ -9898,7 +10091,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     }else{
       html += '<p style="margin:0 0 10px;font-size:12px;color:var(--ink-soft);">전월 데이터 없음</p>';
     }
-    html += '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-soft);">배달매출 '+(salesUnknown?'— (조회 실패)':totalDelivery.toLocaleString()+'원 (별도 집계)')+'</p>';
+    html += '<p style="margin:0 0 12px;font-size:12px;color:var(--ink-soft);">배달매출 '+(salesUnknown?'— (조회 실패)':totalDelivery.toLocaleString()+'원 (플랫폼 입력 합계)')+'</p>';
     if(ownerView){
       html += '<p class="owner-payroll-total">'+(laborReadableCount<data.length?'부분 인건비':'합산 인건비')+' (세후) <strong>'+(laborReadableCount?totalPay.toLocaleString()+'원':'계산 불가')+'</strong></p>';
       if(laborReadableCount<data.length)html += '<p class="owner-status-names">인건비 합산 '+laborReadableCount+'/'+data.length+'곳 · 제외 매장: '+data.filter(d=>!ownerLaborReadable(d)).map(d=>escapeHtml(d.store)+' ('+escapeHtml((d.payrollIssues||[]).join(' · ')||(d.loadFailures||[]).filter(k=>['직원','근태','매출','급여조정','급여확정','급여미확정'].includes(k)).join(' · '))+')').join(', ')+'</p>';
@@ -10253,6 +10446,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
   }
 
   async function loadReportHistory(store){
+    if(state.role==='staff'){state.reportHistory=[];state.reportHistoryLoading=false;state.reportHistoryFailed=false;return;}
     const sid=state.storeIdMap[store],alive=maneeLoadGuard('reportHistory');state.reportHistory=[];state.reportHistoryFailed=false;state.reportHistoryLoading=true;
     try{if(!sid)return;const r=await db.rpc('manee_report_history',{p_store_id:sid});if(r.error||!Array.isArray(r.data))throw Error('History unavailable');if(!alive())return;state.reportHistory=r.data;
     }catch(e){if(alive())state.reportHistoryFailed=true;}
@@ -10388,7 +10582,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(state.costReviewOpen)html += renderMonthlyCostReview();
     const sales = summarizeSalesFigures(state.salesReports);
     if(sales.invalid.length)return html+'<div class="s-card" role="alert"><p class="amount">계산 불가</p><p>매출 보고에 음수/잘못된 금액이 있어요. 해당 보고를 수정하면 매출·실매출·비율을 다시 계산해요.</p></div>';
-    const totalSales=sales.grossSales, totalDiscount=sales.discount, totalRefund=sales.refund;
+    const totalSales=sales.overallNetSales, totalDiscount=sales.discount, totalRefund=sales.refund;
     const totalBaemin=sales.baemin, totalCoupang=sales.coupang, totalYogiyo=sales.yogiyo, netSales=sales.netSales;
     const salesInvalid=false;
     const totalDelivery = totalBaemin+totalCoupang+totalYogiyo;
@@ -10410,7 +10604,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     state.fixedExpenses.forEach(f=> totalFixed += Number(f.amount)||0);
     const fixedRegistered = state.fixedExpenses.length>0;
 
-    // 예상 순수익: 실매출(총매출-할인-반품)에서 전체 지출·인건비·고정지출 차감 (분류 여부와 무관). 비율 분모는 총매출 유지.
+    // 예상 순수익과 월 비용비율은 전체 실매출 합계로 계산한다.
     const netProfit = netSales - totalExpense - totalLabor - totalFixed;
 
     // Per-field failure tracking (never "0명"/"0원" standing in for "couldn't read"). 직원·근태 어느 쪽이 실패해도
@@ -10423,7 +10617,9 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const anyFailed = salesFailed || expenseFailed || laborFailed || fixedFailed;
     const netProfitFailed = anyFailed || salesInvalid;
     const laborV = laborFailed ? {state:'unknown', limit: laborRatioLimit(state.store)} : laborRatioVerdict(state.store, laborRatio);
-    const foodV = (expenseFailed||salesFailed) ? {state:'unknown', limit: foodRatioLimit(state.store)} : foodRatioVerdict(state.store, expenseRatio);
+    const foodTotal=(state.expenseEntries||[]).filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+(Number(e.amount)||0),0);
+    const monthlyFoodRatio=ManeeSales.ratio(foodTotal,totalSales);
+    const foodV = (expenseFailed||salesFailed) ? {state:'unknown', limit: foodRatioLimit(state.store)} : foodRatioVerdict(state.store, monthlyFoodRatio);
 
     // A failed lookup must never be shown as "입력된 자료 없음" or folded into a confident 0원 (조회 실패 ≠ 데이터 없음).
     // Only when NOTHING failed and every input is genuinely empty do we say "입력된 자료 없음" - real costs without
@@ -10436,7 +10632,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(!anyFailed && salesInvalid) captionLine += ' · 매출 보고에 음수/잘못된 금액이 있어 순수익 계산 불가';
 
     // ---- top: net profit + figures (label+ratio on the left, amount alone on the right - same right edge every row) ----
-    const mini = pct => pct===null ? '' : ' <small style="font-size:11.5px;font-weight:700;background:rgba(255,255,255,.22);border-radius:6px;padding:1px 6px;">'+pct.toFixed(1)+'%</small>';
+    const mini = pct => pct===null ? ' <small>—</small>' : ' <small style="font-size:11.5px;font-weight:700;background:rgba(255,255,255,.22);border-radius:6px;padding:1px 6px;">'+pct.toFixed(1)+'%</small>';
     const failNote = '계산 불가';
     const amountOrFail = (failed, amountHtml) => failed ? '<strong style="opacity:.85;">'+failNote+'</strong>' : amountHtml;
     html += '<div class="pay-summary monthly-report-summary" style="margin-bottom:14px;">';
@@ -10444,8 +10640,9 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     html += '<p class="amount">'+(netProfitFailed?failNote:netProfit.toLocaleString()+'원')+'</p>';
     html += '<p class="meta">'+captionLine+(anyFailed?' <button type="button" class="owner-retry" data-retry-report="1" style="margin-left:6px;">다시 시도</button>':'')+'</p>';
     html += '<div style="margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.25);display:flex;flex-direction:column;gap:8px;">';
-    html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>매출</span>'+amountOrFail(salesFailed, '<strong>'+totalSales.toLocaleString()+'원</strong>')+'</div>';
-    if(!salesFailed && (totalDiscount>0 || totalRefund>0)) html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>실매출 <small style="opacity:.85;">할인 '+totalDiscount.toLocaleString()+' · 반품 '+totalRefund.toLocaleString()+' 차감</small></span><strong>'+netSales.toLocaleString()+'원</strong></div>';
+    html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>포스 총매출</span>'+amountOrFail(salesFailed, '<strong>'+sales.grossSales.toLocaleString()+'원</strong>')+'</div>';
+    html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>추가 배달매출</span>'+amountOrFail(salesFailed, '<strong>'+sales.additional.toLocaleString()+'원</strong>')+'</div>';
+    html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>전체 실매출 <small style="opacity:.85;">할인 '+totalDiscount.toLocaleString()+' · 반품 '+totalRefund.toLocaleString()+' (기록용)</small></span>'+amountOrFail(salesFailed, '<strong>'+netSales.toLocaleString()+'원</strong>')+'</div>';
     html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>지출비용'+(expenseFailed?'':mini(expenseRatio))+'</span>'+amountOrFail(expenseFailed, '<strong>'+totalExpense.toLocaleString()+'원</strong>')+'</div>';
     html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>인건비'+(laborFailed?'':mini(laborRatio))+'</span>'+amountOrFail(laborFailed, '<strong>'+totalLabor.toLocaleString()+'원</strong>')+'</div>';
     html += '<div style="display:flex;justify-content:space-between;align-items:baseline;"><span>고정지출</span>'+amountOrFail(fixedFailed, '<strong>'+(fixedRegistered?totalFixed.toLocaleString()+'원':'미등록')+'</strong>')+'</div>';
@@ -10465,8 +10662,8 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
         +(basis?'<div style="font-size:11px;color:#8A8F98;margin-top:6px;">'+basis+'</div>':'')
       +'</div>';
     };
-    html += '<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+healthCard('인건비율',laborRatio,laborV,laborFailed)+healthCard('지출비율',expenseRatio,foodV,expenseFailed||salesFailed).replace('class="labor-verdict"','class="food-verdict"')+'</div>';
-    html += '<div style="margin-top:10px;font-size:11.5px;opacity:.85;">이 보고서는 입력된 매출·지출, 인건비·고정비를 기준으로 계산한 참고자료입니다. 입력 누락, 재고 및 비용 반영 시점 등에 따라 실제 순이익과 차이가 날 수 있습니다. 실매출에서 세후급여·지출·고정비를 차감해요. 보험료·원천세 납부액은 지출에만 반영하며 다시 더해 차감하지 않아요. 비율 분모는 총매출이에요. 통장 잔액과는 다를 수 있어요.</div>';
+    html += '<div style="margin-top:14px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">'+healthCard('인건비율',laborRatio,laborV,laborFailed)+healthCard('식자재비율',monthlyFoodRatio,foodV,expenseFailed||salesFailed).replace('class="labor-verdict"','class="food-verdict"')+'</div>';
+    html += '<div style="margin-top:10px;font-size:11.5px;opacity:.85;">이 보고서는 입력된 매출·지출, 인건비·고정비를 기준으로 계산한 참고자료입니다. 입력 누락, 재고 및 비용 반영 시점 등에 따라 실제 순이익과 차이가 날 수 있습니다. 실매출에서 세후급여·지출·고정비를 차감해요. 보험료·원천세 납부액은 지출에만 반영하며 다시 더해 차감하지 않아요. 인건비·식자재·전체 지출비율은 월 비용 합계를 월 전체 실매출로 나눠요. 통장 잔액과는 다를 수 있어요.</div>';
     html += '</div>';
 
     // ---- VAT summary card (links to detail screen) ----
@@ -10475,7 +10672,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     // ---- collapsible detail sections ----
     html += '<p class="crew-code-hint" style="margin:2px 0 8px;font-weight:700;">월간 상세 내역</p>';
     html += '<details style="margin-bottom:10px;"><summary style="cursor:pointer;display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);"><span>매출 내역<br><small style="color:var(--ink-soft);font-weight:400;">배달 플랫폼별 금액</small></span><strong>'+totalSales.toLocaleString()+'원</strong></summary>';
-    html += '<div style="padding:8px 0;"><div class="pay-list-item"><span class="d">매출 합계</span><span>'+totalSales.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">배달매출</span><span>'+totalDelivery.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 배달의민족</span><span>'+totalBaemin.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 쿠팡이츠</span><span>'+totalCoupang.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 요기요</span><span>'+totalYogiyo.toLocaleString()+'원</span></div></div></details>';
+    html += '<div style="padding:8px 0;"><div class="pay-list-item"><span class="d">전체 실매출</span><span>'+totalSales.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">배달매출</span><span>'+totalDelivery.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 배달의민족</span><span>'+totalBaemin.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 쿠팡이츠</span><span>'+totalCoupang.toLocaleString()+'원</span></div><div class="pay-list-item"><span class="d">· 요기요</span><span>'+totalYogiyo.toLocaleString()+'원</span></div></div></details>';
 
     html += '<details style="margin-bottom:10px;"><summary style="cursor:pointer;display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line);"><span>거래처별 지출<br><small style="color:var(--ink-soft);font-weight:400;">큰 금액순 · 분류 포함</small></span><strong>'+totalExpense.toLocaleString()+'원</strong></summary>';
     html += '<div style="padding:8px 0;">';
@@ -10565,7 +10762,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const lastDay = new Date(year, endMonth, 0).getDate();
     const end = year+"-"+pad(endMonth)+"-"+pad(lastDay);
     try{
-      const { data, error } = await db.from('sales_reports').select('date,total_sales').eq('store_id', storeId).gte('date', start).lte('date', end);
+      const { data, error } = await db.from('sales_reports').select('date,total_sales,net_sales,sales_calc_version,overall_net_sales,additional_delivery_sales').eq('store_id', storeId).gte('date', start).lte('date', end);
       if(error) throw error;
       const byMonth = {};
       for(let mo=startMonth; mo<=endMonth; mo++) byMonth[mo]=0;
@@ -10724,13 +10921,13 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
 
   function detectSalesAnomaly(dateStr, report){
     if(!report) return null;
-    const others = state.salesReports.filter(r=> r.date!==dateStr && Number(r.totalSales)>0);
+    const others = state.salesReports.filter(r=> r.date!==dateStr && ManeeSales.recorded(r)>0);
     if(others.length < 3) return null;
     let sum = 0;
-    others.forEach(r=> sum += Number(r.totalSales)||0);
+    others.forEach(r=> sum += ManeeSales.recorded(r)??0);
     const avg = sum / others.length;
     if(avg <= 0) return null;
-    const today = Number(report.totalSales)||0;
+    const today = ManeeSales.recorded(report)??0;
     const diffPct = ((today - avg) / avg) * 100;
     if(diffPct <= -30){
       return { type:"low", text:"오늘 매출이 이번 달 평균("+Math.round(avg).toLocaleString()+"원)보다 "+Math.abs(Math.round(diffPct))+"% 낮아요. 확인해보시는 게 좋을 것 같아요." };
@@ -10738,10 +10935,10 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     if(diffPct >= 50){
       return { type:"high", text:"오늘 매출이 이번 달 평균("+Math.round(avg).toLocaleString()+"원)보다 "+Math.round(diffPct)+"% 높아요. 특별한 날이었는지 확인해보세요." };
     }
-    const cashPlusCard = (Number(report.cashSales)||0) + (Number(report.cardSales)||0) + (Number(report.emoneySales)||0) + (Number(report.deliveryBaemin)||0) + (Number(report.deliveryCoupang)||0) + (Number(report.deliveryYogiyo)||0);
+    const cashPlusCard = (Number(report.cashSales)||0) + (Number(report.cardSales)||0) + (Number(report.emoneySales)||0) + (Number(report.posDeliveryTender)||0);
     const netForCheck = Number(report.netSales)||0;
-    if(netForCheck>0 && Math.abs(cashPlusCard - netForCheck) > netForCheck*0.1 && cashPlusCard>0){
-      return { type:"mismatch", text:"현금+카드+배달매출 합계가 순매출과 좀 차이나요. 입력값을 한 번 확인해보세요." };
+    if(report.salesCalcVersion===2 && netForCheck>0 && Math.abs(cashPlusCard - netForCheck) > netForCheck*0.1 && cashPlusCard>0){
+      return { type:"mismatch", text:"포스 결제수단 합계가 포스 실매출과 달라요. 입력값을 한 번 확인해보세요." };
     }
     return null;
   }
@@ -10752,7 +10949,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     let totalExpenseMonth = 0;
     state.expenseEntries.forEach(e=> totalExpenseMonth += Number(e.amount)||0);
     let totalSalesMonth = 0;
-    state.salesReports.forEach(r=> totalSalesMonth += Number(r.totalSales)||0);
+    state.salesReports.forEach(r=> totalSalesMonth += ManeeSales.recorded(r)??0);
     const salesFailed=state.reportDataFailed?.has('매출');
     const expenseRatio = !salesFailed&&totalSalesMonth>0 ? (totalExpenseMonth/totalSalesMonth*100) : null;
     let html = "";
@@ -10865,14 +11062,14 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
           const fg = anomaly.type==="low" ? "var(--danger)" : anomaly.type==="high" ? "var(--olive)" : "#8A5A00";
           html += '<div style="background:'+bg+';border-radius:10px;padding:10px 12px;margin-bottom:10px;font-size:12.5px;color:'+fg+';font-weight:600;">⚠️ '+anomaly.text+'</div>';
         }
-        const rowsMeta = [["totalSales","총매출"],["discount","할인"],["refund","반품"]];
+        const rowsMeta = [["totalSales","포스 총매출"],["discount","할인"],["refund","반품 (기록용)"]];
         rowsMeta.forEach(([key,label])=>{
           html += '<div class="pay-list-item"><span class="d">'+label+'</span><span>'+(Number(report[key])||0).toLocaleString()+'원</span></div>';
         });
         if(report.refundReason){
           html += '<div class="pay-list-item"><span class="d">반품사유</span><span>'+escapeHtml(report.refundReason)+'</span></div>';
         }
-        [["netSales","순매출"],["cashSales","현금매출"]].forEach(([key,label])=>{
+        [["netSales",report.salesCalcVersion===2?"포스 실매출":"기존 기록 실매출"],["cashSales","현금매출"]].forEach(([key,label])=>{
           html += '<div class="pay-list-item"><span class="d">'+label+'</span><span>'+(Number(report[key])||0).toLocaleString()+'원</span></div>';
         });
         if(report.cashExpenseItems && report.cashExpenseItems.length>0){
@@ -10937,7 +11134,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       const dayExpenses = state.expenseEntries.filter(e=>e.date===dateStr);
       let dayExpenseSum = 0;
       dayExpenses.forEach(e=> dayExpenseSum += Number(e.amount)||0);
-      const dayRevenue = report ? Number(report.totalSales)||0 : 0;
+      const dayRevenue = report ? ManeeSales.recorded(report)??0 : 0;
       const dayRatio = dayRevenue>0 ? (dayExpenseSum/dayRevenue*100) : null;
 
       html += '<div class="day-panel">';
@@ -11344,9 +11541,9 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
     const payroll=summarizeNetPayroll(state.crew,state.attendance,state.payAdjustments,state.monthlyPayrolls,state.monthYear,state.monthNum);
     const failed=state.reportDataFailed||new Set(),unavailable=payroll.unknownCount>0||['직원','근태','급여조정','급여확정'].some(k=>failed.has(k));
     const sales=summarizeSalesFigures(state.salesReports);
-    const ratio=!unavailable&&!sales.invalid.length?salesCostRatio(payroll.netPay,sales.grossSales):null;
+    const ratio=!unavailable&&!sales.invalid.length?salesCostRatio(payroll.netPay,sales.overallNetSales):null;
     let html='<div class="pay-summary c-blue"><p class="label">'+state.monthYear+'년 '+state.monthNum+'월 총 세후급여 · 가불 포함</p><p class="amount">'+(unavailable?'계산 불가':payroll.netPay.toLocaleString()+'원')+'</p>';
-    html+='<p class="meta">실제 급여 확인 '+payroll.confirmedCount+'명 · 추정 '+payroll.estimatedCount+'명 · 미확정 '+payroll.unknownCount+'명</p><p class="meta">총매출 대비 세후급여 '+(ratio===null?'—':ratio.toFixed(1)+'%')+'</p></div>';
+    html+='<p class="meta">실제 급여 확인 '+payroll.confirmedCount+'명 · 추정 '+payroll.estimatedCount+'명 · 미확정 '+payroll.unknownCount+'명</p><p class="meta">전체 실매출 대비 세후급여 '+(ratio===null?'—':ratio.toFixed(1)+'%')+'</p></div>';
     const missing=payroll.people.filter(p=>p.missingHire&&!p.confirmed);
     if(missing.length)html+='<p class="crew-code-hint">입사일 미등록: '+missing.map(p=>escapeHtml(p.crew.name)).join(', ')+'. 해당 월 1일부터 재직한 것으로 보고 등록 월급으로 계산해요.</p>';
     if(unavailable)html+='<p role="alert" class="owner-warning">미확정·조회 실패 자료가 있어 급여 합계를 확정할 수 없어요. 직원별 항목을 확인해 주세요.</p>';
@@ -11670,6 +11867,7 @@ body:has(> .environment-banner:not([hidden])){flex-direction:column;align-items:
       if(state.showOwnerSalesForm) closeOwnerSalesForm();
       else{ state.staffView = "salesCalendar"; render(); }
     });
+    bindDeliveryRules();
   }
 
   function bindCrewManageEvents(){
