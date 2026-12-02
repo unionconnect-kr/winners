@@ -1,4 +1,4 @@
-name: MANEE iOS 1.76 release on App Review approval
+name: MANEE iOS 1.76 hold previous iPhone build
 on:
   push:
     branches: [codex/stores-175-review-20261202]
@@ -65,30 +65,11 @@ jobs:
           ok(build?.id===buildId&&attrs(build).version===buildNumber&&attrs(build).processingState==='VALID'&&attrs(build).buildAudienceType==='APP_STORE_ELIGIBLE','EXACT_BUILD');
           ok(submission?.id===submissionId&&attrs(submission).submittedDate&&rows(items).some(x=>x.relationships?.appStoreVersion?.data?.id===versionId),'EXISTING_SUBMISSION');
           ok(!phased,'UNEXPECTED_PHASED_RELEASE');
-          const alreadyReleasing=['PENDING_APPLE_RELEASE','PROCESSING_FOR_APP_STORE','PROCESSING_FOR_DISTRIBUTION','READY_FOR_SALE','READY_FOR_DISTRIBUTION'];
-          const reviewing=['WAITING_FOR_REVIEW','IN_REVIEW','WAITING_FOR_EXPORT_COMPLIANCE'];
-          const beforeState=state(before),beforeType=attrs(before).releaseType;
-          let action='verified';
-          if(beforeState==='PENDING_DEVELOPER_RELEASE'){
-            await api('/v1/appStoreVersionReleaseRequests','POST',{data:{type:'appStoreVersionReleaseRequests',relationships:{appStoreVersion:rel('appStoreVersions',versionId)}}});
-            action='released_approved_version';
-          }else if(!alreadyReleasing.includes(beforeState)){
-            ok(reviewing.includes(beforeState),'UNEXPECTED_CURRENT_STATE_'+beforeState);
-            if(beforeType!=='AFTER_APPROVAL'){
-              await api(versionPath,'PATCH',{data:{...ref('appStoreVersions',versionId),attributes:{releaseType:'AFTER_APPROVAL'}}});
-              action='updated_in_place';
-            }
-          }
-          const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
-          for(let i=0;i<12;i++){
-            const [after,currentBuild,currentReview,currentPhase]=await Promise.all([version(),selected(),review(),phase()]);
-            ok(currentBuild?.id===buildId&&currentReview?.id===submissionId&&attrs(currentReview).submittedDate===attrs(submission).submittedDate&&!currentPhase,'SUBMISSION_OR_BUILD_CHANGED');
-            const afterState=state(after),afterType=attrs(after).releaseType;
-            if((reviewing.includes(afterState)&&afterType==='AFTER_APPROVAL')||alreadyReleasing.includes(afterState)){
-              summary({verifiedAt:new Date().toISOString(),app,bundle,marketing,build:buildNumber,buildId,versionId,submissionId,submittedAt:attrs(currentReview).submittedDate,review:attrs(currentReview).state,oldState:beforeState,oldReleaseType:beforeType,versionState:afterState,releaseType:afterType,earliestReleaseDate:attrs(after).earliestReleaseDate||null,phased:false,action});
-              break;
-            }
-            if(i===11)throw Error('RELEASE_PREFERENCE_VERIFICATION_PENDING_'+afterState+'_'+afterType);
-            await wait(5000);
-          }
+          const beforeState=state(before);
+          const live=['PENDING_APPLE_RELEASE','PROCESSING_FOR_APP_STORE','PROCESSING_FOR_DISTRIBUTION','READY_FOR_SALE','READY_FOR_DISTRIBUTION'];
+          if(live.includes(beforeState)){summary({action:'RELEASE_ALREADY_STARTED',beforeState,build:buildNumber});throw Error('RELEASE_ALREADY_STARTED');}
+          if(attrs(before).releaseType!=='MANUAL') await api(versionPath,'PATCH',{data:{...ref('appStoreVersions',versionId),attributes:{releaseType:'MANUAL'}}});
+          const after=await version();
+          summary({verifiedAt:new Date().toISOString(),build:buildNumber,versionState:state(after),releaseType:attrs(after).releaseType,oldReleaseType:attrs(before).releaseType});
+          ok(attrs(after).releaseType==='MANUAL'&&!live.includes(state(after)),'MANUAL_HOLD_NOT_VERIFIED');
           NODE
