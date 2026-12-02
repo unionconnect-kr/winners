@@ -11,7 +11,7 @@ jobs:
   testflight:
     environment: manee-ios175-internal
     if: github.workflow_sha == github.sha && github.repository_id == '1355899797' && github.actor_id == '339396058' && github.repository == 'unionconnect-kr/winners' && github.event_name == 'push' && github.ref == 'refs/heads/codex/ios-175-internal-20261202' && github.workflow_ref == 'unionconnect-kr/winners/.github/workflows/ios-175-internal.yml@refs/heads/codex/ios-175-internal-20261202'
-    runs-on: macos-15-intel
+    runs-on: xcode-27
     timeout-minutes: 75
     defaults:
       run:
@@ -75,7 +75,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/manee-candidate/mobile"
-          sudo xcode-select --switch /Applications/Xcode_26.3.app/Contents/Developer
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
           if ! npm ci --ignore-scripts --no-audit --no-fund > "$RUNNER_TEMP/manee-ci.log" 2>&1; then
             echo "::error::Unable to prepare verification dependencies"
