@@ -104,6 +104,9 @@ jobs:
                   break
               if not legacy:
                   assert '광고 설치 측정' not in view, 'unexpected install-measurement UI'
+                  if '매니가 업데이트됐어요' in view and tap(view, '확인'):
+                      print(sys.argv[1]+': acknowledged the ordinary version release notes')
+                      continue
                   if target in view and sum(x in view for x in ['로그인 상태 유지','아이디로 로그인','카카오로 로그인'])>=2:
                       print(sys.argv[1]+': login screen, no advertising dialog or login setting')
                       break
