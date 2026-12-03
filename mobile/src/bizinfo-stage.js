@@ -199,7 +199,7 @@
     const {item} = await read('detail',{id});
     if (account !== route().user() || !stillOpen()) return;
     if (!item) throw Error('현재 게시 중인 공고를 찾을 수 없어요.');
-    if (!route().open(id)) throw Error('로그인 상태를 확인해 주세요.');
+    if (!await route().open(id)) throw Error('로그인 상태를 확인해 주세요.');
   };
   window.maneeOpenSupportNotices = () => route().open();
 

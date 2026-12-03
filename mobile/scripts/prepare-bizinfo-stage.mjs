@@ -4,7 +4,9 @@ if(!cfg.includes('obpkzecgswnfuyhwvncd') || cfg.includes('bhwuuxcrzxespkjlmqxr')
 let html=readFileSync('www/index.html','utf8');
 function once(anchor,after){if(html.split(anchor).length!==2)throw Error('Missing or ambiguous anchor: '+anchor);html=html.replace(anchor,()=>after);}
 
-once('function renderOwnerHome(){',`window.maneeSupportRoute={
+once('function renderOwnerHome(){',`function supportHomeCard(){return '<manee-notice-card></manee-notice-card>';}
+  function supportManager(){return state.role==='staff'&&state.crew.some(person=>person.id===state.myCrewId&&person.isManager);}
+  window.maneeSupportRoute={
     user:()=>state.authProfile?.user_id||null,
     rpc:async(action,data={})=>{
       const response=await db.rpc('staging_support_board',{p_action:action,p_data:data});
@@ -15,17 +17,39 @@ once('function renderOwnerHome(){',`window.maneeSupportRoute={
     open:id=>{
       if(!state.authProfile?.user_id)return false;
       if(state.role==='storeOwner'){window.maneeSupportOwnerNavigation('government',id);return true;}
+      if(supportManager()){
+        const uid=state.authProfile.user_id;
+        const previous={view:state.staffView,tab:state.teamTab};
+        const show=()=>{
+          if(state.authProfile?.user_id!==uid||!supportManager()||state.staffView!=='checklist')return false;
+          if(state.teamTab!=='government')state.supportManagerReturn=previous;
+          state.teamTab='government';window.ManeeSupport.enter(id);render();window.scrollTo(0,0);return true;
+        };
+        return state.staffView==='checklist'?show():goToStaffTab('checklist').then(show);
+      }
       if(state.role!=='staff' && !(state.role==='landing'&&state.landingMode==='auth-account'))return false;
       state.supportMemberView={user:state.authProfile.user_id,role:state.role};
       window.ManeeSupport.enter(id);render();window.scrollTo(0,0);return true;
     },
     leave:()=>{
       if(state.role==='storeOwner')window.maneeSupportOwnerNavigation(state.supportPreviousOwnerSection||'dashboard');
-      else {state.supportMemberView=null;render();}
+      else if(supportManager()&&!state.supportMemberView){
+        const previous=state.supportManagerReturn||{view:'checklist',tab:'check'};
+        state.teamTab=previous.tab||'check';
+        if(previous.view===state.staffView)render();else void goToStaffTab(previous.view);
+      } else {state.supportMemberView=null;render();}
     }
   };
   function renderOwnerHome(){`);
-once('html+=renderOwnerWork();', "html+=renderOwnerWork();html+='<manee-notice-card></manee-notice-card>';");
+once('html+=renderOwnerWork();', "html+=renderOwnerWork();html+=supportHomeCard();");
+once('if(view==="home") html+=teamHome(person);','if(view==="home") html+=teamHome(person)+(mgr?supportHomeCard():"");');
+once('[["check","체크리스트"],["res","예약"],["exp","지출"],["ann","공지"]]', '[["check","체크리스트"],["res","예약"],["exp","지출"],["government","정부지원"],["ann","공지"]]');
+once('else if(tab==="ann") html+=renderAnnouncementsList(person);','else if(tab==="government"&&mgr) html+="<manee-support-board></manee-support-board>"; else if(tab==="ann") html+=renderAnnouncementsList(person);');
+once('const tab=btn.getAttribute("data-team-tab");',`const tab=btn.getAttribute("data-team-tab");
+      if(tab==='government'&&supportManager()){
+        if(state.teamTab!=='government')state.supportManagerReturn={view:state.staffView,tab:state.teamTab||'check'};
+        window.ManeeSupport.enter();
+      }`);
 once("['checklist','announce','reservations'].includes(state.section)", "['checklist','government','announce','reservations'].includes(state.section)");
 once("+ownerRouteButton('공지','announce',null,state.section==='announce')", "+ownerRouteButton('정부지원','government',null,state.section==='government')+ownerRouteButton('공지','announce',null,state.section==='announce')");
 once("if(state.section==='announce') return html+renderSector4Notices();", "if(state.section==='government') return html+'<manee-support-board></manee-support-board>';\n    if(state.section==='announce') return html+renderSector4Notices();");

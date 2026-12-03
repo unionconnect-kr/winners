@@ -20,6 +20,10 @@ html=html.replace(anchor,"""  window.supportFixtureStart=role=>{
     state.store='QA매장 하나';state.dashboardData=[];state.dashboardLoading=true;state.staffList=[];
     const fake=window.supportFixture;window.maneeSupportRoute.rpc=fake.rpc;
     window.maneeMemberContext.rpc=async(action)=>action==='open'?{id:'member-notice',title:'지원 소식',body:'게시된 공고를 확인하세요.',related_id:'OLS_123'}:{items:[{id:'member-notice',title:'지원 소식',body:'게시된 공고를 확인하세요.',created_at:'2026-12-01'}]};
+    window.supportFixtureManager=()=>{
+      state.role='staff';state.staffView='checklist';state.teamTab='ann';state.myCrewId='qa-staff';
+      state.crew=[{id:'qa-staff',name:'QA매니저',isManager:true}];state.supportMemberView=null;render();
+    };
     window.supportFixtureSingleStore=()=>{state.homeStore=state.store;state.myStores=[state.store];};
     window.supportFixtureState=()=>({role:state.role,section:state.section,scope:state.homeStore});
     render();
@@ -86,6 +90,19 @@ with sync_playwright() as pw:
     assert p.evaluate('supportFixtureState().role')=='staff'
     p.get_by_role('button',name='이전 화면').click()
     expect(p.locator('manee-support-board')).to_have_count(0)
+    p.evaluate('supportFixtureManager()')
+    manager_tabs=p.locator('[role=tablist]')
+    expect(manager_tabs.get_by_role('tab',name='정부지원')).to_be_visible()
+    assert manager_tabs.get_by_role('tab').all_text_contents()[-2:]==['정부지원','공지']
+    manager_tabs.get_by_role('tab',name='정부지원').click()
+    expect(manager_tabs.get_by_role('tab',name='정부지원')).to_have_attribute('aria-selected','true')
+    expect(p.get_by_role('navigation',name='주 메뉴').get_by_role('button',name='운영')).to_have_attribute('aria-current','page')
+    expect(p.locator('manee-support-board .biz-row')).to_have_count(10)
+    p.locator('manee-support-board .biz-row').first.click()
+    p.evaluate('MANEE_HANDLE_BACK()')
+    expect(p.locator('manee-support-board .biz-detail')).to_have_count(0)
+    p.evaluate('MANEE_HANDLE_BACK()')
+    expect(manager_tabs.get_by_role('tab',name='공지')).to_have_attribute('aria-selected','true')
     assert not errors,errors
     print('PASS 1.77 home, matching colored headers, multi-store navigation, inline list/detail, bottom tabs, Back and role-preserving linked staff detail.')
     browser.close()
