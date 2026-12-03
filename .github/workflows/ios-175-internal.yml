@@ -29,7 +29,7 @@ jobs:
           import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
           url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
           hosts = {'obpkzecgswnfuyhwvncd.supabase.co', 'obpkzecgswnfuyhwvncd.storage.supabase.co'}
-          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.77-177.1.1-Internal.zip'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.77-177.1.2-Internal.zip'
           if url.scheme != 'https' or url.netloc not in hosts or url.path != path or not url.query or url.fragment:
               raise SystemExit('Missing or invalid temporary build input')
           origin = http.client.HTTPSConnection(url.hostname, timeout=45, context=ssl.create_default_context())
@@ -37,10 +37,10 @@ jobs:
               origin.request('GET', url.path + '?' + url.query)
               result = origin.getresponse()
               if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
-              data = result.read(6907583)
+              data = result.read(6909766)
           finally:
               origin.close()
-          if len(data) != 6907582 or hashlib.sha256(data).hexdigest() != '957da03d92d2b97d515f7c61d7033a573244169627d68336333c85ddae07aa8f':
+          if len(data) != 6909765 or hashlib.sha256(data).hexdigest() != 'dbcf6c32d2cc6b27be110d7c2801d9b200d6ced7ca7495ce11e9166dc0b31bf3':
               raise SystemExit('Build input checksum mismatch')
           with zipfile.ZipFile(io.BytesIO(data)) as src:
               assert len(src.namelist()) == len(set(src.namelist()))
@@ -105,7 +105,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is True and options['destination']=='export'
           print('Apple export options verified for internal TestFlight only.')
           PY
-      - name: Archive, export and verify signed internal-only build 177.1.1
+      - name: Archive, export and verify signed internal-only build 177.1.2
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
