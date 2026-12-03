@@ -26,13 +26,6 @@ page=once(page,"return html+renderStaffAuthAccount()+'</div>'","return html+rend
 page=once(page,'</head>','<link rel="stylesheet" href="member-notices.css"></head>');
 page=once(page,'</body>','<script src="member-notices.js"></script></body>');
 writeFileSync(resolve(web,'index.html'),page);
-const board=resolve(web,'bizinfo-stage.js');
-if(existsSync(board)){let js=readFileSync(board,'utf8');js=once(js,'  function openBoard(data,first) {',`  window.maneeShowLinkedNotice=async id=>{
-    const data=await feed();const item=data.items.find(row=>row.id===id);
-    if(!item)throw Error('현재 게시 중인 공고를 찾을 수 없어요.');
-    openBoard(data,item);
-  };
-  function openBoard(data,first) {`);writeFileSync(board,js);}
 for(const ext of ['js','css'])copyFileSync(resolve(mobile,'src','member-notices.'+ext),resolve(web,'member-notices.'+ext));
 
 const preview=resolve(web,'preview/app.js');
