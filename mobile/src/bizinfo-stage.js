@@ -19,6 +19,56 @@
   function button(text,fn) {
     const btn=el('button',text); btn.type='button'; btn.onclick=fn;return btn;
   }
+  function appendText(node,line){
+    for(const part of line.split(/(https?:\/\/[^\s<>"']+)/g)){
+      if(!/^https?:\/\//i.test(part)){node.append(document.createTextNode(part));continue;}
+      let address=part.replace(/[.,;]+$/,'');
+      while(address.endsWith(')')&&address.split(')').length>address.split('(').length)address=address.slice(0,-1);
+      try{
+        const url=new URL(address),link=el('a',address);link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';
+        node.append(link,document.createTextNode(part.slice(address.length)));
+      }catch{node.append(document.createTextNode(part));}
+    }
+  }
+  function content(text){
+    const box=el('div',null,'biz-copy');
+    for(const paragraph of text.split(/\n\s*\n/)){
+      let prose=null,list=null;
+      for(const line of paragraph.split('\n').map(s=>s.trim()).filter(Boolean)){
+        const bullet=line.match(/^[-•▪]\s+(.+)$/);
+        if(bullet){
+          if(!list){list=el('ul');box.append(list);}
+          const item=el('li');appendText(item,bullet[1]);list.append(item);prose=null;
+        }else{
+          list=null;
+          if(!prose){prose=el('p');box.append(prose);}else prose.append(el('br'));
+          appendText(prose,line);
+        }
+      }
+    }
+    return box;
+  }
+  function addDetail(dlg,item){
+    dlg.append(el('small',item.source_category||item.category),el('h3',item.title));
+    if(item.posted)dlg.append(el('small',item.posted.slice(0,10)));
+    const rows=el('dl',null,'biz-facts');
+    function row(label,value){
+      if(!value)return;
+      const group=el('div'),dd=el('dd');dd.append(content(value));group.append(el('dt',label),dd);rows.append(group);
+    }
+    row('소관부처·지자체',item.authority);
+    if(item.operating_agency)row('사업수행기관',item.operating_agency);
+    else if(item.agency!==item.authority)row('담당 기관',item.agency);
+    row('신청기간',item.period||'원문에서 확인');row('지원 대상',item.target);row('대출 구분',item.loan_type);
+    row('사업개요',item.body||'원문에서 확인');row('신청방법',item.method);dlg.append(rows);
+    for(const id of new Set([item.id,...(item.aliases||[])])){
+      let url,label;
+      if(/^PBLN_\d+$/.test(id)){url='https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId='+id;label='기업마당';}
+      else if(/^OLS_\d+$/.test(id)){url='https://ols.semas.or.kr/ols/man/SMAN052M/page.do?bbsTypeCd=01&bltwtrSeq='+id.slice(4);label='소진공 정책자금';}
+      else continue;
+      const anchor=el('a',label+' 원문 보기 ↗','biz-source');anchor.href=url;anchor.target='_blank';anchor.rel='noopener noreferrer';dlg.append(anchor);
+    }
+  }
   function openBoard(data,first) {
     const dlg=el('dialog',null,'biz-sheet');
     document.body.append(dlg);
@@ -27,14 +77,7 @@
     function paint(item) {
       dlg.replaceChildren(button(item?'‹ 목록':'닫기',()=>item?paint():dlg.close()),el('h2',item?'공고 상세':'소상공인 공고'));
       if(item) {
-        dlg.append(el('small',item.category),el('h3',item.title),el('p',item.agency));
-        for (const [label,value] of [['신청 기간',item.period],['지원 대상',item.target],['접수 방법',item.method],['공고 내용',item.body]]) {
-          if(value) dlg.append(el('h4',label),el('p',value));
-        }
-        if(/^PBLN_[0-9]+$/.test(item.id)){
-          const link=el('a','공식 공고 원문 보기 ↗','biz-source');
-          link.href='https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId='+item.id;link.target='_blank';link.rel='noopener noreferrer';dlg.append(link);
-        }
+        addDetail(dlg,item);
       } else {
         const nav=el('nav');
         for(const name of ['전체','정책자금·대출','지원사업']){
