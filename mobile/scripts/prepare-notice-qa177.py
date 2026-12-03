@@ -37,6 +37,13 @@ with TemporaryDirectory(dir=mobile) as temp, ZipFile(bundle) as archive:
     assert not info["billingEnabled"] and not info["mandatoryUpdate"]
     assert info["servicesOrigin"] == "https://staging-services-disabled.invalid"
     assert "obpkzecgswnfuyhwvncd" in (stage / "app-config.js").read_text()
+    config_file = reference / "firebase-staging-client.json"
+    config = json.loads(config_file.read_text())
+    assert config["project_info"]["project_id"] == "manee-staging"
+    assert [c["client_info"]["android_client_info"]["package_name"] for c in config["client"]] == ["kr.co.manee.app.staging"]
+    (mobile / "android/app/google-services.json").write_bytes(config_file.read_bytes())
+    info.update(pushEnabled=True, androidPushProjectId=config["project_info"]["project_id"])
+    (stage / "build-info.json").write_text(json.dumps(info, ensure_ascii=False, indent=2) + "\n")
     html = (stage / "index.html").read_text()
     for marker in ("installMeasurementSettingsButton", "ManeeInstallMeasurement", "광고 설치 측정", "https://bhwuuxcrzxespkjlmqxr.supabase.co"):
         assert marker not in html, marker

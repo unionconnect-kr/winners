@@ -24,6 +24,8 @@ jobs:
           python scripts/prepare-notice-qa177.py
           node scripts/prepare-bizinfo-stage.mjs
           python tests/support-runtime-ui.py
+          python tests/payroll-and-notification-ui.py
+          node --test ../tests/member-notice-delivery.test.mjs
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -56,14 +58,14 @@ jobs:
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='kr.co.manee.app.staging.support' versionCode='82' versionName='1.77-android-test'" "$RUNNER_TEMP/badging.txt"
-          grep -F "application-label:'매니 정부지원 테스트'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='kr.co.manee.app.staging' versionCode='82' versionName='1.77-qa-final'" "$RUNNER_TEMP/badging.txt"
+          grep -F "application-label:'매니 1.77 최종 테스트'" "$RUNNER_TEMP/badging.txt"
           if grep -E "uses-permission.*(AD_ID|ADSERVICES|ADVERTISING)" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           python3 scripts/verify-notice-qa177.py "$apk"
-          cp "$apk" MANEE-1.77-Government-Support-Test.apk
+          cp "$apk" MANEE-1.77-Final-Test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MANEE-1.77-Government-Support-Test
-          path: mobile/MANEE-1.77-Government-Support-Test.apk
+          name: MANEE-1.77-Final-Test
+          path: mobile/MANEE-1.77-Final-Test.apk
           if-no-files-found: error
           retention-days: 14

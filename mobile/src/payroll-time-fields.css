@@ -1,0 +1,60 @@
+/* Use the same field layout in the sales report, manual entries and the attendance detail sheet. */
+form.m163-work,
+.owner-manual-row > form {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:stretch;
+  gap:10px 12px;
+  min-width:0;
+}
+form.m163-work > *,
+.owner-manual-row > form > * {
+  box-sizing:border-box;
+  flex:0 0 100%;
+  min-width:0;
+  margin:0;
+}
+form.m163-work > label,
+.owner-manual-row > form > label {
+  display:flex;
+  flex-direction:column;
+  justify-content:space-between;
+  gap:5px;
+  font-weight:650;
+  line-height:1.45;
+}
+form.m163-work > label,
+.owner-manual-row > form > label:nth-of-type(-n+2) {
+  flex:1 1 8rem;
+}
+form.m163-work > label > select,
+.owner-manual-row > form > label > :is(select,input) {
+  box-sizing:border-box;
+  display:block;
+  width:100%;
+  max-width:none;
+  min-width:0;
+  min-height:46px;
+  margin:0;
+  padding:8px 10px;
+  font:inherit;
+  font-size:1rem;
+  border:1px solid var(--line,#dce5df);
+  border-radius:10px;
+  background-color:var(--card,#fff);
+  color:var(--ink,#24372c);
+}
+form.m163-work > button[type=submit],
+.owner-manual-row > form > button[type=submit] {
+  width:100%;
+  min-height:46px;
+  margin:0;
+}
+form.m163-work + form.m163-work {
+  margin-top:16px;
+  padding-top:16px;
+  border-top:1px solid var(--line,#dce5df);
+}
+.owner-manual-row > form {margin-top:10px;}
+form.m163-work > [role=alert]:empty,
+.owner-manual-row > form > [role=alert]:empty {display:none;}

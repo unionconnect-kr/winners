@@ -10,13 +10,38 @@
  const cap=window.Capacitor,platform=cap?.getPlatform?.(),push=cap?.Plugins?.PushNotifications;
  const native=push&&['android','ios'].includes(platform);
  let enabled=false,working=false,deviceError='',subscriptionEpoch=0;
+ let lastSample=0,sampleQueue=Promise.resolve(),dismissCurrent=null,activePopup=null;
+ async function readPermission(){
+  try{
+   const result=platform==='android'&&window.MANEE_NATIVE?.notificationPermission
+    ?await window.MANEE_NATIVE.notificationPermission():(await push.checkPermissions()).receive;
+   if(result==='prompt-with-rationale')return 'prompt';
+   return ['granted','denied','prompt'].includes(result)?result:'unknown';
+  }catch{return 'unknown';}
+ }
+ function sample(user,choice={},force=false){
+  if(!native||!same(user)||!ctx()?.deviceStatus)return;
+  if(!force&&Date.now()-lastSample<600000)return;
+  lastSample=Date.now();
+  sampleQueue=sampleQueue.then(async()=>{
+   if(!same(user))return;
+   const permission=await readPermission();if(!same(user))return;
+   await ctx().deviceStatus({platform,permission,expected_user:user,...choice});
+  }).catch(()=>{if(same(user))lastSample=0;});
+  return sampleQueue;
+ }
  function repaint(){document.querySelectorAll('manee-member-inbox').forEach(n=>n.draw?.());}
- function endDialog(){if(dialog){const old=dialog;dialog=null;if(old.open)old.close();old.remove();}}
+ function endDialog(){
+  dismissCurrent=null;activePopup=null;
+  if(dialog){const old=dialog;dialog=null;if(old.open)old.close();old.remove();document.documentElement.classList.remove('mn-lock');}
+ }
+ function back(){if(!dialog?.open)return false;if(dismissCurrent)void dismissCurrent();else endDialog();return true;}
  function dialogView(title,body,popup=false){
   endDialog();const d=node('dialog',null,'mn-dialog'+(popup?' mn-popup':''));const h=node('h2',title);
   h.id='mn-dialog-title';d.setAttribute('aria-labelledby',h.id);d.append(node('small','매니 본사 공지'),h,node('p',body));
   const actions=node('div',null,'mn-actions'),error=node('p',null,'mn-error');error.setAttribute('role','status');d.append(actions,error);
-  document.body.append(d);dialog=d;d.showModal();return {d,actions,error};
+  document.body.append(d);dialog=d;d.showModal();document.documentElement.classList.add('mn-lock');
+  d.addEventListener('cancel',e=>{e.preventDefault();back();});return {d,actions,error};
  }
  async function details(nid,user,showError=true){
   try{
@@ -29,27 +54,29 @@
  function showPopup(row,user){
   if(!row||shown===row.id||dialog?.open||!ctx()?.home()||document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'))return;
   shown=row.id;const {d,actions,error}=dialogView(row.title,row.body,true);let saving=false;
-  const close=async()=>{if(saving)return;saving=true;try{await ctx().rpc('dismiss',{id:row.id});if(!same(user))return;endDialog();if(data?.popup?.id===row.id)data.popup=null;}
+  const close=async()=>{if(saving)return;saving=true;try{await ctx().rpc('dismiss',{id:row.id});if(!same(user))return;if(dialog===d)endDialog();if(data?.popup?.id===row.id)data.popup=null;}
    catch(e){if(same(user))error.textContent=e.message;}finally{saving=false;}};
-  d.addEventListener('cancel',e=>{e.preventDefault();void close();});actions.append(btn('닫기',close),btn('자세히 보기',()=>details(row.id,user),'mn-primary'));
+  activePopup=row.id;dismissCurrent=close;actions.append(btn('닫기',close),btn('자세히 보기',()=>details(row.id,user),'mn-primary'));
  }
  async function refresh(force=false){
   const user=id();
-  if(owner!==user){owner=user;data=null;at=0;flight=null;shown=null;enabled=false;deviceError='';working=false;nativeCheck=null;subscriptionEpoch++;endDialog();repaint();}
+  if(owner!==user){owner=user;data=null;at=0;flight=null;shown=null;enabled=false;deviceError='';working=false;nativeCheck=null;lastSample=0;subscriptionEpoch++;endDialog();repaint();}
   if(!user||!ctx()?.ready()||document.hidden)return;
+  void sample(user);
   if(native&&!nativeCheck){nativeCheck=syncDevice(user).catch(()=>{if(same(user))nativeCheck=null;});}
   if(pendingTap){const tapped=pendingTap;pendingTap=null;await details(tapped,user,false);return;}
   if(!force&&data&&Date.now()-at<30000){showPopup(data.popup,user);return;}
   if(flight)return flight;
-  const request=ctx().rpc('feed').then(next=>{if(!same(user))return;data=next;at=Date.now();repaint();showPopup(next.popup,user);})
+  const request=ctx().rpc('feed').then(next=>{if(!same(user))return;if(activePopup&&next.popup?.id!==activePopup){endDialog();shown=null;}data=next;at=Date.now();repaint();showPopup(next.popup,user);})
    .catch(()=>{if(same(user))document.querySelectorAll('manee-member-inbox').forEach(n=>n.failed?.());})
    .finally(()=>{if(flight===request)flight=null;});flight=request;return request;
  }
  async function syncDevice(user){
   const on=await ctx().rpc('device',{platform});if(!same(user))return;
   enabled=on;repaint();if(!on)return;
-  const permission=await push.checkPermissions();if(!same(user))return;
-  if(permission.receive==='granted'){await register(user);return;}
+  const permission=await readPermission();if(!same(user))return;
+  if(permission==='granted'){await register(user);return;}
+  if(permission==='unknown')return;
   await ctx().rpc('unregister',{platform});if(same(user)){enabled=false;repaint();}
  }
  async function register(user){
@@ -75,7 +102,8 @@
     if(p.receive!=='granted')throw Error('휴대폰 설정에서 매니의 알림을 허용해 주세요.');
     if(!same(user))return;await register(user);if(same(user))enabled=true;
    }
-  }catch(e){if(same(user))deviceError=e.message;}finally{if(same(user)){working=false;repaint();}}
+   if(same(user))void sample(user,{hq_choice:enabled},true);
+  }catch(e){if(same(user)){deviceError=e.message;void sample(user,{},true);}}finally{if(same(user)){working=false;repaint();}}
  }
  class Inbox extends HTMLElement{
   connectedCallback(){this.extra=[];this.more=true;this.draw();void refresh();}
@@ -99,7 +127,7 @@
   push.addListener('pushNotificationActionPerformed',a=>{const n=a?.notification?.data;if(a.actionId==='tap'&&n?.kind==='hq_notice'&&uuid.test(n.noticeId)){pendingTap=n.noticeId;void refresh(true);}}).catch(()=>{});
   push.addListener('pushNotificationReceived',n=>{if(n?.data?.kind==='hq_notice')void refresh(true);}).catch(()=>{});
  }
- document.addEventListener('visibilitychange',()=>{if(!document.hidden){nativeCheck=null;void refresh(true);}});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden){nativeCheck=null;lastSample=0;void refresh(true);}});
  setInterval(()=>{if(!document.hidden)void refresh();},60000);
- window.ManeeMemberNotices={refresh};void refresh();
+ window.ManeeMemberNotices={refresh,back,businessChoice:value=>sample(id(),{business_choice:value},true)};void refresh();
 })();

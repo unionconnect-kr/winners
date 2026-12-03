@@ -77,7 +77,8 @@ once('if(tryMonthlyCostRoute())return;',`if(state.supportMemberView){
     if(tryMonthlyCostRoute())return;`);
 once("window.MANEE_HANDLE_BACK=()=>{const sheet=", "window.MANEE_HANDLE_BACK=()=>{const support=app.querySelector('manee-support-board');if(support&&!document.querySelector('dialog[open], [aria-modal=true]'))return support.back();const sheet=");
 once('</body>','<script src="bizinfo-stage.js"></script></body>');
-once('</head>','<link rel="stylesheet" href="bizinfo-stage.css"></head>');
+once('</head>','<link rel="stylesheet" href="bizinfo-stage.css"><link rel="stylesheet" href="payroll-time-fields.css"></head>');
 writeFileSync('www/index.html',html);
 for(const ext of ['js','css'])copyFileSync('src/bizinfo-stage.'+ext,'www/bizinfo-stage.'+ext);
+copyFileSync('src/payroll-time-fields.css','www/payroll-time-fields.css');
 await import('./prepare-member-notices.mjs');

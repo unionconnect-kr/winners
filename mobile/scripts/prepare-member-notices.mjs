@@ -16,10 +16,15 @@ page=once(page,'  function render(){',`  window.maneeMemberContext = {
     user:()=>state.authProfile?.user_id || null,
     ready:()=>state.splashDone && !state.loading && !!state.authProfile?.user_id,
     home:()=>!state.supportMemberView && (state.role==='storeOwner'?state.section==='dashboard'&&!state.showAddStoreForm&&!state.showOwnerSalesForm:(state.role==='staff'&&state.staffView==='home')||(state.role==='landing'&&state.landingMode==='auth-account')),
+    deviceStatus:async(data)=>{const result=await db.rpc('staging_notice_device_status',{p_data:data});if(result.error)throw result.error;},
     rpc:async(action,data={})=>{const {data:result,error}=await db.rpc('staging_member_notices',{p_action:action,p_data:data});if(error)throw Error('회원 공지를 확인하지 못했어요. 다시 시도해 주세요.');return result;}
   };
   function render(){
     queueMicrotask(()=>window.ManeeMemberNotices?.refresh());`);
+page=once(page,'window.MANEE_HANDLE_BACK=()=>{',"window.MANEE_HANDLE_BACK=()=>{if(window.ManeeMemberNotices?.back())return true;");
+page=once(page,'if(action!=="test")state.pushSubscribed=!!result.subscribed;',`if(action!=="test")state.pushSubscribed=!!result.subscribed;
+      if((action==="enable"&&result.subscribed===true)||(action==="disable"&&result.subscribed===false))void window.ManeeMemberNotices?.businessChoice(result.subscribed);`);
+page=once(page,"store(key('retry'),!result.subscribed);","if(result.subscribed===true)void window.ManeeMemberNotices?.businessChoice(true);store(key('retry'),!result.subscribed);");
 const memberInbox = '<manee-member-inbox></manee-member-inbox>';
 const ownerHq = "let html='<div class=\"day-panel\"><h3>매니 본사 공지</h3>';";
 page=once(page,ownerHq,ownerHq.replace("</h3>';", "</h3>"+memberInbox+"';"));

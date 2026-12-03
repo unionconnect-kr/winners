@@ -1,0 +1,23 @@
+{
+  "project_info": {
+    "project_number": "539826260421",
+    "project_id": "manee-staging",
+    "storage_bucket": "manee-staging.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:539826260421:android:fdd950d3e1aeb974ece3ac",
+        "android_client_info": {
+          "package_name": "kr.co.manee.app.staging"
+        }
+      },
+      "api_key": [
+        {
+          "current_key": "AIzaSyCeZxqnt1vMrM4z0q5hRTPB_LC1qia9i3w"
+        }
+      ]
+    }
+  ],
+  "configuration_version": "1"
+}
