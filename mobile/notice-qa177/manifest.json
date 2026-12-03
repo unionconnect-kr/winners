@@ -1,0 +1,148 @@
+{
+  "release": "1.77",
+  "code": 82,
+  "environment": "staging",
+  "qa_source_sha256": "da2a83cdd009c293562782ef5b67946b2e5aeab1cea021ac8614e3d2fb90b1f1",
+  "qa_source_index_sha256": "8f2fdf5d07f2c1a04cc51a6b8164cbfbc00647ee92848df8d3f63b4a1c366861",
+  "release_commit": "3aeeac74ba2290d3af7c5026886454e9973dbdfe",
+  "release_change_source": "1fdafd66f74e819fd1c115e609b698bcf63abb30",
+  "play_upload_bundle_sha256": "afb280c622bd0fc92dd8b7f87a28f96e3564331dc773d6f48ed742a8597a638c",
+  "delta_sha256": "660af3632bfca1c6c555b065798b12ffd8482be9d3df6405a3cc4c48ff01ab46",
+  "assets": {
+    "android-ui.css": {
+      "sha256": "6066a8aa8708648279c552cf09bb4a0ff0d871f5cc2a4e1cd3fc5b9e3ffbf593"
+    },
+    "app-config.js": {
+      "sha256": "0fcb0534415a479cb27c5f8f70b05d26c1737f984eaa8065a3f098ad0c90071d"
+    },
+    "build-info.json": {
+      "sha256": "4a6882610b36c2515b0d627cc3a4d885d5c8e4ccd1b078186ed3d0769a2dbabf"
+    },
+    "cordova.js": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cordova_plugins.js": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "email-verification.css": {
+      "sha256": "f2f44e637c853a578c74cac2954fd96a230e2b14155bfeb1071252b4a8c4b4af",
+      "path": "mobile/src/email-verification.css"
+    },
+    "email-verification.js": {
+      "sha256": "085a67b09476fa1858346c6bebe092d142b628a4b26469553aacd61c6c188823",
+      "path": "mobile/src/email-verification.js"
+    },
+    "feedback144.css": {
+      "sha256": "e9c94878cddb9bada4230ec56e5b3c7abd6062377d781084462336f08c29cb71",
+      "path": "mobile/src/feedback144.css"
+    },
+    "icons/icon-16.png": {
+      "sha256": "5f7840acac01641d02c4c37b6f7cf1ae54e7830ac3627df93431cac5b85e8e97",
+      "path": "mobile/release139/assets/icons/icon-16.png"
+    },
+    "icons/icon-180.png": {
+      "sha256": "ab6fe24257cdba5aaf1cccc88f2ed1c3d689f6a87472a058faff85f1f04bf852",
+      "path": "mobile/release139/assets/icons/icon-180.png"
+    },
+    "icons/icon-192.png": {
+      "sha256": "23a0a0f48faf47564a5d9329e1c9f9400bbf4444c29e3cb88fb1aff9494aff3c",
+      "path": "mobile/release139/assets/icons/icon-192.png"
+    },
+    "icons/icon-32.png": {
+      "sha256": "b9baa6d210212cf0d98a8baf0ee2d7b2763440cac875368a48a7a2614af63bf5",
+      "path": "mobile/release139/assets/icons/icon-32.png"
+    },
+    "icons/icon-512-maskable.png": {
+      "sha256": "f9cc726b3dc00a47de0a53d09d2c1d9ca654d5c734ff259b7bae8a8ba356222a",
+      "path": "mobile/release139/assets/icons/icon-512-maskable.png"
+    },
+    "icons/icon-512.png": {
+      "sha256": "29965b7888e15c9a89854fbf5b91c1ba32f56a2e18d30c08241cf43bf2951600",
+      "path": "mobile/release139/assets/icons/icon-512.png"
+    },
+    "icons/naver-login.png": {
+      "sha256": "00028bfdb32d84e817aecf0ebe5d14251234930efc4f23f6a7969b647db9f5dd",
+      "path": "mobile/release139/assets/icons/naver-login.png"
+    },
+    "index.html": {
+      "sha256": "1ff0ec6347046d1155c1b0154a6345df9876f1869d81261d0a7acfa6d691b7e9"
+    },
+    "launch-144.png": {
+      "sha256": "88a7e8be380189cfe0ee71c8a3a610641b49c487b9b3ae65086af158cdd30514",
+      "path": "mobile/assets/launch-144.png"
+    },
+    "manifest.json": {
+      "sha256": "63d77ceb676ac17add539151c3d929e2f5e8a76e643e0de64c2597c83d293668",
+      "path": "mobile/release139/assets/manifest.json"
+    },
+    "native.js": {
+      "sha256": "4c3baa58bf0e42c7718ffd243d83941dcfc59c36c21012c5e946602781948af2"
+    },
+    "owner-guide-mascot.webp": {
+      "sha256": "08032c1b2b47c2ff4a00648184959cf063a300fad2d15222a051f5b5a87ff0a9"
+    },
+    "owner-ui.css": {
+      "sha256": "15a1c2b1582796aed01381330e57bec85dcba7563b7832bc07743d9c1e379333",
+      "path": "mobile/release139/assets/owner-ui.css"
+    },
+    "password-validation.css": {
+      "sha256": "dcb5f20a91897311430415306307e5bc133ff0484a0e7ff83afa6c1eb6f04760",
+      "path": "mobile/src/password-validation.css"
+    },
+    "password-validation.js": {
+      "sha256": "c13756e2b2c7effcce50403c358cb8c980cb296054c58969cca8c10e3079c7a4",
+      "path": "mobile/src/password-validation.js"
+    },
+    "report-assets/NanumGothic-OFL.txt": {
+      "sha256": "eeacf16032901d0ed0456876ec77b8f0fda6b3fecec7d972f8543eb602e6c30f",
+      "path": "mobile/release139/assets/report-assets/NanumGothic-OFL.txt"
+    },
+    "report-assets/NanumGothic-Regular.ttf": {
+      "sha256": "76f45ef4a6bcff344c837c95a7dcc26e017e38b5846d5ae0cdcb5b86be2e2d31",
+      "path": "mobile/release139/assets/report-assets/NanumGothic-Regular.ttf"
+    },
+    "report-assets/fontkit-LICENSE.txt": {
+      "sha256": "38c8b5aa03bff1a84320883ef9e17f593c713133dccb9b2d80b354d8e76d559f",
+      "path": "mobile/release139/assets/report-assets/fontkit-LICENSE.txt"
+    },
+    "report-assets/fontkit.umd.min.js": {
+      "sha256": "d8df561b9fba98e24f2e5130e40948809281bbbc55a20c412359f1a0a5eb35a6",
+      "path": "mobile/release139/assets/report-assets/fontkit.umd.min.js"
+    },
+    "report-assets/monthly-report.js": {
+      "sha256": "98a229496b316dc0f2b0b2674fd88875dbd25a9e9ca4f219ee706094fd3fc287"
+    },
+    "report-assets/pdf-lib-LICENSE.md": {
+      "sha256": "f2c9fc00fdb66eb99ac156ba52d734af66d8d309f65753ae809ad34ee2883bcb",
+      "path": "mobile/release139/assets/report-assets/pdf-lib-LICENSE.md"
+    },
+    "report-assets/pdf-lib.min.js": {
+      "sha256": "0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f",
+      "path": "mobile/release139/assets/report-assets/pdf-lib.min.js"
+    },
+    "secure-auth.js": {
+      "sha256": "7da99ccdff3707b59ee2cadcd40a3783682ad8f6ff457ca0df4ef891c6d0abd1"
+    },
+    "social-auth.js": {
+      "sha256": "6b1ffabb0f0623d448f5ffec5db25402402159d7c5b72acbee61249502a4bfd8"
+    },
+    "store-guide-checklist.css": {
+      "sha256": "097449492b95b428f71d1fdff28d0eca8c965c2ef9b57c3f11069264413849e4",
+      "path": "mobile/src/store-guide-checklist.css"
+    },
+    "username-recovery.css": {
+      "sha256": "67bb49c0b486e3c40699288644da1395d0e7c6d6e3b510b48493b8043143dd99",
+      "path": "mobile/src/username-recovery.css"
+    },
+    "username-recovery.js": {
+      "sha256": "8b448169df3f8a1c64ef0a3ce698ec5e834d7dd55ac754792cd8f1c5d8e26566",
+      "path": "mobile/src/username-recovery.js"
+    },
+    "vendor/supabase.js": {
+      "sha256": "84ee9bf45695c1dd3ba1595b6bcfb0f09672434631351ffc8ebe9140545d5ff6"
+    },
+    "vendor/xlsx.bundle.js": {
+      "sha256": "1c7abf2993ff2cd61e508f9268e9acda0098c9796f3925d2ba0d2579072653e2"
+    }
+  }
+}

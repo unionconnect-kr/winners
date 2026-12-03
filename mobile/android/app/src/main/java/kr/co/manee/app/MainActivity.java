@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ManeeSecureAuthPlugin.class);
         registerPlugin(ManeePlayBillingPlugin.class);
         registerPlugin(ManeeAppUpdatePlugin.class);
+        registerPlugin(ManeeNotificationSettingsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

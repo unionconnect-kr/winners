@@ -20,7 +20,11 @@ page=once(page,'  function render(){',`  window.maneeMemberContext = {
   };
   function render(){
     queueMicrotask(()=>window.ManeeMemberNotices?.refresh());`);
-page=once(page,"+'<div class=\"s4-card\"><h3>매니 본사 공지</h3>'+","+'<div class=\"s4-card\"><h3>매니 본사 공지</h3><manee-member-inbox></manee-member-inbox>'+");
+const memberInbox = '<manee-member-inbox></manee-member-inbox>';
+const ownerHq = "let html='<div class=\"day-panel\"><h3>매니 본사 공지</h3>';";
+page=once(page,ownerHq,ownerHq.replace("</h3>';", "</h3>"+memberInbox+"';"));
+const inboxGroup = "'건</span></header>'+content+status+";
+page=once(page,inboxGroup,"'건</span></header>'+(id==='hq'?'"+memberInbox+"':'')+content+status+");
 page=once(page,"function renderAnnouncementsList(person){\n    let html = ","function renderAnnouncementsList(person){\n    let html = '<h3>매니 본사 공지</h3><manee-member-inbox></manee-member-inbox>'+");
 page=once(page,"return html+renderStaffAuthAccount()+'</div>'","return html+renderStaffAuthAccount()+'<details><summary>매니 본사 공지</summary><manee-member-inbox></manee-member-inbox></details></div>'");
 page=once(page,'</head>','<link rel="stylesheet" href="member-notices.css"></head>');

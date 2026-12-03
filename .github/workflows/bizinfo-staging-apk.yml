@@ -1,13 +1,7 @@
-name: MANEE staging notice checks
+name: MANEE 1.77 staging notice APK
 on:
   push:
     branches: ['qa/bizinfo-notices-20261201']
-  workflow_dispatch:
-    inputs:
-      legacy_fixture:
-        description: Build the archived 1.67 staging fixture
-        type: boolean
-        default: false
 permissions:
   contents: read
 jobs:
@@ -24,17 +18,17 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: python mobile/tests/bizinfo-board-ui.py
-  legacy-167:
-    name: Archived 1.67 staging fixture
-    if: github.event_name == 'workflow_dispatch' && inputs.legacy_fixture
-    needs: notice-ui
+  apk:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
+    needs: notice-ui
     defaults:
       run:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -46,22 +40,23 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - run: npm ci
-      - run: npm run build:android167 -- staging
+      - run: python3 scripts/prepare-notice-qa177.py
       - run: node scripts/prepare-bizinfo-stage.mjs
       - run: npm run sync:android
-      - run: cd android && bash gradlew :app:assembleDebug -PmaneeQa167
-      - name: Verify signed staging APK
+      - run: cd android && bash gradlew :app:assembleDebug -PmaneeNotices177
+      - name: Verify final APK and packaged web assets
         run: |
-          set -eu
+          set -euo pipefail
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "package: name='kr.co.manee.app.staging'"
-          unzip -p "$apk" assets/public/app-config.js | grep -q obpkzecgswnfuyhwvncd
-          unzip -p "$apk" assets/public/index.html | grep -F 'manee-notice-card' > /dev/null
-          cp "$apk" MANEE-1.67-Legacy-Notices-Staging.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='kr.co.manee.app.staging.notices' versionCode='82' versionName='1.77-android-test'" "$RUNNER_TEMP/badging.txt"
+          if grep -E "uses-permission.*(AD_ID|AD_SERVICES|ADVERTISING)" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          python3 scripts/verify-notice-qa177.py "$apk"
+          cp "$apk" MANEE-1.77-Notices-Test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MANEE-1.67-Legacy-Notices-Staging-APK
-          path: mobile/MANEE-1.67-Legacy-Notices-Staging.apk
+          name: MANEE-1.77-Notices-Test
+          path: mobile/MANEE-1.77-Notices-Test.apk
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 14
