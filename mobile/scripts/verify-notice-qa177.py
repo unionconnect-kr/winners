@@ -19,12 +19,12 @@ with ZipFile(sys.argv[1]) as apk:
         elif name != 'index.html':
             expected = spec['staging_member_native_sha256'] if name == 'native.js' else entry['sha256']
             assert hashlib.sha256(read(name)).hexdigest() == expected, name
-    for feature in ('bizinfo-stage.js','bizinfo-stage.css','member-notices.js','member-notices.css','payroll-time-fields.css'):
+    for feature in ('bizinfo-stage.js','bizinfo-stage.css','member-notices.js','member-notices.css','payroll-time-fields.css','popup-gallery.js','popup-gallery.css'):
         assert read(feature) == (mobile / 'src' / feature).read_bytes(), feature
     html = read('index.html')
     assert html == (mobile / 'www/index.html').read_bytes()
     assert html.count(b'<manee-notice-card>') == 1
-    assert all(x in html for x in (b"staging_support_board",b"<manee-support-board>",b"maneeSupportOwnerNavigation",b"staging_member_notices",b"staging_notice_device_status",b"payroll-time-fields.css",b'autoCloseChecklistForDate'))
+    assert all(x in html for x in (b"staging_support_board",b"<manee-support-board>",b"maneeSupportOwnerNavigation",b"staging_member_notices",b"staging_notice_device_status",b"staging_member_notice_content",b"openMemberNoticeDestination",b"popup-gallery.js",b"payroll-time-fields.css",b'autoCloseChecklistForDate'))
     assert all(x not in html + read('native.js') for x in (b'ManeeInstallMeasurement', '광고 설치 측정'.encode(), b'https://bhwuuxcrzxespkjlmqxr.supabase.co'))
     for name in apk.namelist():
         if name.startswith('classes') and name.endswith('.dex'):

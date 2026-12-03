@@ -62,7 +62,7 @@ once('state.showFixedPanel=false;state.section=button.dataset.ownerRoute;',`if(b
         state.showFixedPanel=false;state.section=button.dataset.ownerRoute;`);
 once("    }));\n    const selector=document.getElementById('owner-store-select');",`    };
     app.querySelectorAll('[data-owner-route]').forEach(button=>button.addEventListener('click',()=>navigateOwnerButton(button)));
-    window.maneeSupportOwnerNavigation=(section,id)=>navigateOwnerButton({dataset:{ownerRoute:section,supportId:id}});
+    window.maneeSupportOwnerNavigation=(section,id,tab)=>navigateOwnerButton({dataset:{ownerRoute:section,supportId:id,ownerTab:tab}});
     const selector=document.getElementById('owner-store-select');`);
 once('if(tryMonthlyCostRoute())return;',`if(state.supportMemberView){
       const v=state.supportMemberView;

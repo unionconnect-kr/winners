@@ -32,7 +32,7 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix '.staging'
-            versionNameSuffix project.hasProperty('maneeNotices177') ? '-qa-final' : '-android-test'
+            versionNameSuffix project.hasProperty('maneeNotices177') ? '-qa-popup' : '-android-test'
             if (project.hasProperty('maneeQa142') || project.hasProperty('maneeQa143') || project.hasProperty('maneeQa144')) {
                 versionNameSuffix ''
             }

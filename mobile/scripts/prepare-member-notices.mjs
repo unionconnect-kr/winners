@@ -12,12 +12,21 @@ if(page.includes("sessionStorage.getItem('manee-qa-stage')")){
  page=once(page,"sessionStorage.setItem('manee-qa-stage','1')","localStorage.setItem('manee-qa-stage','1')");
  page=once(page,"sessionStorage.getItem('manee-qa-stage')","localStorage.getItem('manee-qa-stage')");
 }
-page=once(page,'  function render(){',`  window.maneeMemberContext = {
+const navigation=readFileSync(resolve(mobile,'src','member-notice-navigation.inc.js'),'utf8');
+page=once(page,'  function render(){',navigation+`  window.maneeMemberContext = {
     user:()=>state.authProfile?.user_id || null,
     ready:()=>state.splashDone && !state.loading && !!state.authProfile?.user_id,
     home:()=>!state.supportMemberView && (state.role==='storeOwner'?state.section==='dashboard'&&!state.showAddStoreForm&&!state.showOwnerSalesForm:(state.role==='staff'&&state.staffView==='home')||(state.role==='landing'&&state.landingMode==='auth-account')),
+    openDestination:openMemberNoticeDestination,
+    popupImages:async(paths)=>{
+      const {data,error}=await db.storage.from('manee-hq-popups').createSignedUrls(paths,600);
+      if(error||!Array.isArray(data))throw Error('팝업 이미지를 불러오지 못했어요.');
+      const urls=Object.fromEntries(data.filter(row=>row.signedUrl&&!row.error).map(row=>[row.path,row.signedUrl]));
+      if(paths.some(path=>!urls[path]))throw Error('팝업 이미지를 불러오지 못했어요.');
+      return urls;
+    },
     deviceStatus:async(data)=>{const result=await db.rpc('staging_notice_device_status',{p_data:data});if(result.error)throw result.error;},
-    rpc:async(action,data={})=>{const {data:result,error}=await db.rpc('staging_member_notices',{p_action:action,p_data:data});if(error)throw Error('회원 공지를 확인하지 못했어요. 다시 시도해 주세요.');return result;}
+    rpc:async(action,data={})=>{const {data:result,error}=await db.rpc(['feed','open','dismiss_carousel'].includes(action)?'staging_member_notice_content':'staging_member_notices',{p_action:action,p_data:data});if(error)throw Error('회원 공지를 확인하지 못했어요. 다시 시도해 주세요.');return result;}
   };
   function render(){
     queueMicrotask(()=>window.ManeeMemberNotices?.refresh());`);
@@ -32,10 +41,12 @@ const inboxGroup = "'건</span></header>'+content+status+";
 page=once(page,inboxGroup,"'건</span></header>'+(id==='hq'?'"+memberInbox+"':'')+content+status+");
 page=once(page,"function renderAnnouncementsList(person){\n    let html = ","function renderAnnouncementsList(person){\n    let html = '<h3>매니 본사 공지</h3><manee-member-inbox></manee-member-inbox>'+");
 page=once(page,"return html+renderStaffAuthAccount()+'</div>'","return html+renderStaffAuthAccount()+'<details><summary>매니 본사 공지</summary><manee-member-inbox></manee-member-inbox></details></div>'");
-page=once(page,'</head>','<link rel="stylesheet" href="member-notices.css"></head>');
-page=once(page,'</body>','<script src="member-notices.js"></script></body>');
+page=once(page,'</head>','<link rel="stylesheet" href="member-notices.css"><link rel="stylesheet" href="popup-gallery.css"></head>');
+page=once(page,'</body>','<script src="popup-gallery.js"></script><script src="member-notices.js"></script></body>');
 writeFileSync(resolve(web,'index.html'),page);
-for(const ext of ['js','css'])copyFileSync(resolve(mobile,'src','member-notices.'+ext),resolve(web,'member-notices.'+ext));
+for(const feature of ['member-notices','popup-gallery']){
+ for(const ext of ['js','css'])copyFileSync(resolve(mobile,'src',feature+'.'+ext),resolve(web,feature+'.'+ext));
+}
 
 const preview=resolve(web,'preview/app.js');
 if(existsSync(preview)){

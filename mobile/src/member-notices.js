@@ -10,6 +10,7 @@
  const cap=window.Capacitor,platform=cap?.getPlatform?.(),push=cap?.Plugins?.PushNotifications;
  const native=push&&['android','ios'].includes(platform);
  let enabled=false,working=false,deviceError='',subscriptionEpoch=0;
+ let detailSequence=0,openingLink=false;
  let lastSample=0,sampleQueue=Promise.resolve(),dismissCurrent=null,activePopup=null;
  async function readPermission(){
   try{
@@ -44,15 +45,65 @@
   d.addEventListener('cancel',e=>{e.preventDefault();back();});return {d,actions,error};
  }
  async function details(nid,user,showError=true){
+  const sequence=++detailSequence,live=()=>same(user)&&sequence===detailSequence;
+  openingLink=true;let opened=false;
   try{
-   const row=await ctx().rpc('open',{id:nid});if(!same(user))return;
+   const row=await ctx().rpc('open',{id:nid});if(!live())return;opened=true;
+   let failure='';
+   if(row.destination&&row.destination.type!=='message'){
+    try{await ctx().openDestination(row.destination,live);if(!live())return;endDialog();shown=row.id;at=0;return;}
+    catch(e){if(!live())return;failure=e.message;}
+   }
    const {d,actions,error}=dialogView(row.title,row.body);
-   if(row.related_id)actions.append(btn('연결된 공고 보기',async()=>{try{await window.maneeShowLinkedNotice(row.related_id,()=>same(user)&&dialog===d);if(dialog===d)endDialog();}catch(e){error.textContent=e.message;}},'mn-primary'));
-   actions.append(btn('닫기',endDialog));shown=row.id;at=0;void refresh(true);
-  }catch(e){if(same(user)&&showError){const {actions}=dialogView('공지 확인',e.message);actions.append(btn('닫기',endDialog));}}
+   if(failure){error.textContent=failure;actions.append(btn('연결 화면 다시 열기',()=>details(nid,user),'mn-primary'));}
+   else if(row.related_id)actions.append(btn('연결된 공고 보기',async()=>{try{await window.maneeShowLinkedNotice(row.related_id,()=>same(user)&&dialog===d);if(dialog===d)endDialog();}catch(e){error.textContent=e.message;}},'mn-primary'));
+   actions.append(btn('닫기',endDialog));shown=row.id;at=0;
+  }catch(e){if(live()&&showError){const {actions}=dialogView('공지 확인',e.message);actions.append(btn('다시 시도',()=>details(nid,user)),btn('닫기',endDialog));}}
+  finally{if(live()){
+   if(opened){
+    const now=new Date().toISOString(),rows=[...(data?.items||[]),...Array.from(document.querySelectorAll('manee-member-inbox')).flatMap(n=>n.extra||[])];
+    if(rows.some(r=>r.id===nid&&!r.read_at)&&data)data.unread=Math.max(0,(data.unread||0)-1);
+    rows.filter(r=>r.id===nid).forEach(r=>r.read_at||=now);at=0;
+   }
+   openingLink=false;repaint();
+  }}
+ }
+ function popupFor(feed){
+  if(feed?.carousel?.slides?.length)return {id:'carousel-'+feed.carousel.key,carousel:feed.carousel};
+  return feed?.popup;
+ }
+ function showImages(row,user){
+  shown=row.id;
+  const {d,actions,error}=dialogView('매니 소식','',true);
+  d.classList.add('mn-image-popup');d.querySelector('small').remove();d.querySelector('p').remove();
+  const gallery=node('manee-popup-gallery'),waiting=node('p','이미지를 불러오는 중이에요.','mn-loading');
+  d.insertBefore(gallery,actions);d.insertBefore(waiting,actions);
+  const live=()=>same(user)&&dialog===d;let saving=false;
+  async function close(){
+   if(saving)return;saving=true;
+   try{await ctx().rpc('dismiss_carousel',{key:row.carousel.key});if(live()){if(data?.carousel?.key===row.carousel.key)data.carousel=null;endDialog();}}
+   catch{if(live()){endDialog();}}finally{saving=false;}
+  }
+  gallery.onActivate=async slide=>{
+   if(saving||!live())return;saving=true;error.textContent='';
+   try{
+    await ctx().openDestination(slide.destination,live);if(!live())return;
+    if(data?.carousel?.key===row.carousel.key)data.carousel=null;endDialog();
+    if(same(user))void ctx().rpc('dismiss_carousel',{key:row.carousel.key}).catch(()=>{});
+   }catch(e){if(live())error.textContent=e.message;}finally{saving=false;}
+  };
+  activePopup=row.id;dismissCurrent=close;actions.append(btn('닫기',close));
+  async function load(){
+   try{
+    waiting.textContent='이미지를 불러오는 중이에요.';const urls=await ctx().popupImages(row.carousel.slides.map(s=>s.path));
+    if(!live())return;waiting.remove();gallery.setSlides(row.carousel.slides.map(s=>({...s,url:urls[s.path]})));
+   }catch{if(live()){waiting.replaceChildren(node('span','이미지를 불러오지 못했어요. '),btn('다시 시도',load));}}
+  }
+  void load();
  }
  function showPopup(row,user){
-  if(!row||shown===row.id||dialog?.open||!ctx()?.home()||document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'))return;
+  if(openingLink||!row||shown===row.id||dialog?.open||!ctx()?.home()||document.querySelector('dialog[open],[role="dialog"][aria-modal="true"]'))return;
+  if(row.carousel){showImages(row,user);return;}
   shown=row.id;const {d,actions,error}=dialogView(row.title,row.body,true);let saving=false;
   const close=async()=>{if(saving)return;saving=true;try{await ctx().rpc('dismiss',{id:row.id});if(!same(user))return;if(dialog===d)endDialog();if(data?.popup?.id===row.id)data.popup=null;}
    catch(e){if(same(user))error.textContent=e.message;}finally{saving=false;}};
@@ -60,14 +111,14 @@
  }
  async function refresh(force=false){
   const user=id();
-  if(owner!==user){owner=user;data=null;at=0;flight=null;shown=null;enabled=false;deviceError='';working=false;nativeCheck=null;lastSample=0;subscriptionEpoch++;endDialog();repaint();}
+  if(owner!==user){owner=user;data=null;at=0;flight=null;shown=null;enabled=false;deviceError='';working=false;nativeCheck=null;lastSample=0;detailSequence++;openingLink=false;subscriptionEpoch++;endDialog();repaint();}
   if(!user||!ctx()?.ready()||document.hidden)return;
   void sample(user);
   if(native&&!nativeCheck){nativeCheck=syncDevice(user).catch(()=>{if(same(user))nativeCheck=null;});}
-  if(pendingTap){const tapped=pendingTap;pendingTap=null;await details(tapped,user,false);return;}
-  if(!force&&data&&Date.now()-at<30000){showPopup(data.popup,user);return;}
+  if(pendingTap){const tapped=pendingTap;pendingTap=null;await details(tapped,user,true);return;}
+  if(!force&&data&&Date.now()-at<30000){showPopup(popupFor(data),user);return;}
   if(flight)return flight;
-  const request=ctx().rpc('feed').then(next=>{if(!same(user))return;if(activePopup&&next.popup?.id!==activePopup){endDialog();shown=null;}data=next;at=Date.now();repaint();showPopup(next.popup,user);})
+  const request=ctx().rpc('feed').then(next=>{if(!same(user))return;if(activePopup&&popupFor(next)?.id!==activePopup){endDialog();shown=null;}data=next;at=Date.now();repaint();showPopup(popupFor(next),user);})
    .catch(()=>{if(same(user))document.querySelectorAll('manee-member-inbox').forEach(n=>n.failed?.());})
    .finally(()=>{if(flight===request)flight=null;});flight=request;return request;
  }
