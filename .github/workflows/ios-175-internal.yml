@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Retrieve the exact iPhone build from the private staging object
         env:
-          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS177_INTERNAL_INPUT_URL }}
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS177_TAPFIX_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
