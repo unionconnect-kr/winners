@@ -17,7 +17,7 @@ with ZipFile(sys.argv[1]) as apk:
             assert not info['mandatoryUpdate'] and not info['billingEnabled']
             assert read(name) == (mobile / 'www' / name).read_bytes()
         elif name != 'index.html':
-            expected = spec['staging_native_sha256'] if name == 'native.js' else entry['sha256']
+            expected = spec['staging_member_native_sha256'] if name == 'native.js' else entry['sha256']
             assert hashlib.sha256(read(name)).hexdigest() == expected, name
     for feature in ('bizinfo-stage.js','bizinfo-stage.css','member-notices.js','member-notices.css','payroll-time-fields.css'):
         assert read(feature) == (mobile / 'src' / feature).read_bytes(), feature

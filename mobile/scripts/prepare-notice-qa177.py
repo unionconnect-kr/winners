@@ -54,6 +54,16 @@ with TemporaryDirectory(dir=mobile) as temp, ZipFile(bundle) as archive:
     assert bridge.count(old_scheme) == 1
     bridge = bridge.replace(old_scheme, b'scheme:"kr.co.manee.app.staging"')
     assert digest(bridge) == spec["staging_native_sha256"]
+    # The archived business channel has its own project check. Both channels use one FCM token.
+    # Opting out removes its server subscription; signing out still unregisters the whole device.
+    replacements = [
+        (b'projectId:"manee-production-3eafa"', b'projectId:"manee-staging"'),
+        (b'o.removeItem(c(y)),await e.unregister(),await e.removeAllDeliveredNotifications()', b'o.removeItem(c(y))'),
+    ]
+    for before, after in replacements:
+        assert bridge.count(before) == 1
+        bridge = bridge.replace(before, after)
+    assert digest(bridge) == spec["staging_member_native_sha256"]
     native.write_bytes(bridge)
     out = mobile / "www"
     if out.exists() and any(out.iterdir()):

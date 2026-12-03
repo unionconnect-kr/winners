@@ -25,7 +25,7 @@ jobs:
           node scripts/prepare-bizinfo-stage.mjs
           python tests/support-runtime-ui.py
           python tests/payroll-and-notification-ui.py
-          node --test ../tests/member-notice-delivery.test.mjs
+          node --test ../tests/member-notice-delivery.test.mjs tests/shared-push-device.mjs
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 25

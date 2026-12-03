@@ -145,5 +145,6 @@
       "sha256": "1c7abf2993ff2cd61e508f9268e9acda0098c9796f3925d2ba0d2579072653e2"
     }
   },
-  "staging_native_sha256": "29291f199a21853f31e037be57b9edf88cf7f70113f63adff2d617b4cdacc714"
+  "staging_native_sha256": "29291f199a21853f31e037be57b9edf88cf7f70113f63adff2d617b4cdacc714",
+  "staging_member_native_sha256": "9bc97749709d57d82e5446b646eb32ceb4f95c4a43581977ffc9ee2aad29ded0"
 }
