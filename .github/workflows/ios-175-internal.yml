@@ -1,4 +1,4 @@
-name: MANEE iOS 1.76 internal TestFlight
+name: MANEE iOS 1.77 internal TestFlight
 on:
   push:
     branches: [codex/ios-175-internal-20261202]
@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Retrieve the exact iPhone build from the private staging object
         env:
-          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS176_QA_INPUT_URL }}
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS177_INTERNAL_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
@@ -29,7 +29,7 @@ jobs:
           import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
           url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
           hosts = {'obpkzecgswnfuyhwvncd.supabase.co', 'obpkzecgswnfuyhwvncd.storage.supabase.co'}
-          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.76-176.1.1-Internal.zip'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.77-177.1.1-Internal.zip'
           if url.scheme != 'https' or url.netloc not in hosts or url.path != path or not url.query or url.fragment:
               raise SystemExit('Missing or invalid temporary build input')
           origin = http.client.HTTPSConnection(url.hostname, timeout=45, context=ssl.create_default_context())
@@ -37,10 +37,10 @@ jobs:
               origin.request('GET', url.path + '?' + url.query)
               result = origin.getresponse()
               if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
-              data = result.read(6828867)
+              data = result.read(6907583)
           finally:
               origin.close()
-          if len(data) != 6828866 or hashlib.sha256(data).hexdigest() != 'cc2d46ab75051962ebd2ac9cd93d80447778d83d4193b22df2acf51faff66d77':
+          if len(data) != 6907582 or hashlib.sha256(data).hexdigest() != '957da03d92d2b97d515f7c61d7033a573244169627d68336333c85ddae07aa8f':
               raise SystemExit('Build input checksum mismatch')
           with zipfile.ZipFile(io.BytesIO(data)) as src:
               assert len(src.namelist()) == len(set(src.namelist()))
@@ -50,133 +50,6 @@ jobs:
                   assert not stat.S_ISLNK(item.external_attr >> 16)
               src.extractall()
           PY
-      - name: Verify final revenue labels and retain the standalone VAT estimate
-        run: |
-          cd "$RUNNER_TEMP/manee-candidate"
-          python3 - <<'PYFIX'
-          import hashlib, pathlib
-          root=pathlib.Path('.')
-          edits={'배달 3사 금액이 총매출에 이미 포함되는지 미확정 → 합산하지 않고 별도 값으로만 돌려준다. 모든 집계 화면과 엑셀은 이 함수를 공유한다.': '매출 요약과 엑셀은 보고서에 저장된 계산 기준을 사용한다.', '예상 순수익: 실매출(총매출-할인-반품)에서 전체 지출·인건비·고정지출 차감 (분류 여부와 무관). 비율 분모는 총매출 유지.': '예상 순수익과 월 비용비율은 전체 실매출 합계로 계산한다.', "totalRefund.toLocaleString()+' 차감</small>": "totalRefund.toLocaleString()+' (기록용)</small>", '<span>실매출 <small': '<span>전체 실매출 <small', '[["totalSales","총매출"],["discount","할인"],["refund","반품"]]': '[["totalSales","포스 총매출"],["discount","할인"],["refund","반품 (기록용)"]]', '[["netSales","순매출"],["cashSales","현금매출"]]': '[["netSales",report.salesCalcVersion===2?"포스 실매출":"기존 기록 실매출"],["cashSales","현금매출"]]', 'byMonth[mo]=(byMonth[mo]||0)+(ManeeSales.recorded(r)??0)': 'byMonth[mo]=(byMonth[mo]||0)+(Number(r.total_sales)||0)', '포스 총매출 합계 (할인 전)': '포스 총매출 합계'}
-          for name,(before,after) in {'mobile/www/index.html': ('5a750c2f3b93587d65501eaf7000845bae28cf34ef1ef414f16d71b2873805b5', '68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885'), 'mobile/ios/App/App/public/index.html': ('5a750c2f3b93587d65501eaf7000845bae28cf34ef1ef414f16d71b2873805b5', '68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885')}.items():
-              path=root/name
-              raw=path.read_bytes()
-              assert hashlib.sha256(raw).hexdigest()==before
-              value=raw.decode('utf8')
-              for old,new in edits.items():value=value.replace(old,new)
-              data=value.encode('utf8')
-              assert hashlib.sha256(data).hexdigest()==after
-              path.write_bytes(data)
-          path=root/'mobile/ios/App/App/AppDelegate.swift'
-          raw=path.read_bytes()
-          assert hashlib.sha256(raw).hexdigest()=='0f0c127296d19e11c6894bab1034bdfdeefb8493a37ab365f3f4d0beecd875f7'
-          data=raw.replace(b'public let pluginMethods = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]',b'public let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "settings", returnType: CAPPluginReturnPromise)]')
-          assert hashlib.sha256(data).hexdigest()=='69cbe37e207b6556b00ee71d473204ffcbf936b4f5b826a9d03f94919e08fb86'
-          path.write_bytes(data)
-          path=root/'release/upload-testflight.mjs'
-          raw=path.read_bytes()
-          assert hashlib.sha256(raw).hexdigest()=='c3d38ff2ea90be4b39ca96c0098f6486f8e64a8b8264583372684ad87e20aad1'
-          data=raw
-          data=data.replace(b'MANEE_UPLOAD_STORE_BUILD',b'MANEE_UPLOAD_TESTFLIGHT')
-          data=data.replace(b'ios-175-store.yml',b'ios-175-internal.yml')
-          assert hashlib.sha256(data).hexdigest()=='28c52ca8f764eeb113d1e2ff3cc6aa8a7cfa26b04982c0ef3485f0ee22f62136'
-          path.write_bytes(data)
-          path=root/'release/install-profile.sh'
-          raw=path.read_bytes()
-          assert hashlib.sha256(raw).hexdigest()=='a08840912074069d51ed731aacd1c8b7c2d23f9d9cf84916f2de37a6e9f865b4'
-          data=raw
-          data=data.replace(b"options = {'testFlightInternalTestingOnly': True, 'method':",b"options = {'method':")
-          data=data.replace(b"'testFlightInternalTestingOnly': False",b"'testFlightInternalTestingOnly': True")
-          assert hashlib.sha256(data).hexdigest()=='d3930b85a94f7b8dfdab4cc4e34e104a535054abe45a14d816f8f84eb731344e'
-          path.write_bytes(data)
-          PYFIX
-      - name: Verify final monthly screens and weighted exports for internal build 176.1.2
-        run: |
-          cd "$RUNNER_TEMP/manee-candidate"
-          python3 - <<'PYMARK'
-          import hashlib, pathlib
-          def form(s):
-           s=s.replace('비율 분모는 총매출이에요.','인건비·식자재·전체 지출비율은 월 비용 합계를 월 전체 실매출로 나눠요.').replace('비용비율 분모는 총매출(할인 전). 0매출이면 null.','비용비율은 전체 실매출이 양수인 달에 표시한다.').replace('총매출 - 할인 - 반품. 반품 초과로 음수가 되어도 그대로 반환(숨기지 않음).','버전별로 저장한 금액. 이전 기록의 음수 실매출도 보존한다.')
-           s=s.replace('원 (별도 집계)','원 (플랫폼 입력 합계)').replace('누적 매출</p><p class="team-big">','누적 전체 실매출</p><p class="team-big">')
-           q='const foodV = (expenseFailed||salesFailed) ?'
-           if q in s:
-            s=s.replace(q,"const foodTotal=(state.expenseEntries||[]).filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+(Number(e.amount)||0),0);\n    const monthlyFoodRatio=ManeeSales.ratio(foodTotal,totalSales);\n    "+q).replace('foodRatioVerdict(state.store, expenseRatio);','foodRatioVerdict(state.store, monthlyFoodRatio);')
-            s=s.replace("healthCard('지출비율',expenseRatio,foodV,expenseFailed||salesFailed)","healthCard('식자재비율',monthlyFoodRatio,foodV,expenseFailed||salesFailed)")
-           p="    if(!salesFailed && (totalDiscount>0 || totalRefund>0)) html += "
-           if p in s:
-            a=s.index(p);b=s.index('\n',a)
-            s=s[:a]+s[a:b].replace(p,"    html += ").replace("+'원</strong></div>';", "+'원</strong></div>';")+s[b:]
-            a=s.index('    html += ',s.index('const mini = pct',s.index('function renderMonthlyReport()')));chunk=s[a:s.index("    html += '</div>';",a)]
-            cap=next(x for x in chunk.splitlines() if '<span>매출</span>' in x and 'amountOrFail' in x)
-            full=next(x for x in chunk.splitlines() if '<span>전체 실매출 <small' in x)
-            replacement=cap.replace('<span>매출</span>','<span>포스 총매출</span>').replace("totalSales.toLocaleString()","sales.grossSales.toLocaleString()")
-            replacement+="\n"+cap.replace('<span>매출</span>','<span>추가 배달매출</span>').replace("totalSales.toLocaleString()","sales.additional.toLocaleString()")
-            s=s.replace(cap,replacement)
-            s=s.replace(full, "    "+full.strip().replace("+'원</strong></div>';","+'원</strong>')+'</div>';").replace("</small></span><strong>'+netSales","</small></span>'+amountOrFail(salesFailed, '<strong>'+netSales"))
-            s=s.replace("'<span class=\"d\">매출 합계</span>","'<span class=\"d\">전체 실매출</span>").replace('><span class="d">매출 합계</span>','><span class="d">전체 실매출</span>')
-            s=s.replace("const mini = pct => pct===null ? '' :", "const mini = pct => pct===null ? ' <small>—</small>' :")
-           s=s.replace('["지출비율(%)", expenseRatio]', '["식자재비율(%)",ratioCell(salesCostRatio((state.expenseEntries||[]).filter(e=>[\'food\',\'beverage\'].includes(e.category)).reduce((n,e)=>n+(Number(e.amount)||0),0),totalSales))],["지출비율(%)", expenseRatio]')
-           return s
-          def report(s):
-           anchor='  function validate(closing){'
-           assert s.count(anchor)==1
-           s=s.replace(anchor,'''  function monthlyRatios(r){
-              if(r.overall_net_sales==null)return [];
-              const food=r.expenses.filter(e=>['food','beverage'].includes(e.category)).reduce((sum,e)=>sum+e.amount,0);
-              const withRatio=(label,amount)=>[label,amount==null||r.overall_net_sales<=0?'—':amount/r.overall_net_sales*100];
-              return [withRatio('인건비율',r.net_payroll),withRatio('식자재비율',food),withRatio('전체 지출비율',r.expenses_total)];
-            }
-          '''+anchor)
-           s=s.replace("['지출 기준 예상 수익',r.profit],[],['영업 보고 일수'", "['지출 기준 예상 수익',r.profit],...monthlyRatios(r),[],['영업 보고 일수'")
-           s=s.replace('moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10]', 'moneyColumns={sales:[1,2,3,4,5,6,7,8,9,10,11,12,13]')
-           s=s.replace('if(numeric)cell.z=money?', '''if(numeric)cell.z=summary&&['인건비율','식자재비율','전체 지출비율'].includes(row[0])?'0.0"%"':money?''')
-           s=s.replace("    paragraph('실매출 - 지출", """    if(r.overall_net_sales!=null)paragraph(monthlyRatios(r).map(([label,v])=>label+' '+(typeof v==='number'?v.toFixed(1)+'%':v)).join('  ·  '),9,green);
-              paragraph('실매출 - 지출""")
-           return s
-          hashes={'mobile/www/index.html': ['68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885', 'ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c'], 'mobile/www/report-assets/monthly-report.js': ['db0fa3148b514fe9a213f19db0a51edf56166681563bcc73d9e93150f6cb67a5', '98a229496b316dc0f2b0b2674fd88875dbd25a9e9ca4f219ee706094fd3fc287'], 'mobile/ios/App/App/public/index.html': ['68d5a3ffc9c07f028c643aa32cb62ab004d94121a1035fc6f11e3dd87d2f8885', 'ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c'], 'mobile/ios/App/App/public/report-assets/monthly-report.js': ['db0fa3148b514fe9a213f19db0a51edf56166681563bcc73d9e93150f6cb67a5', '98a229496b316dc0f2b0b2674fd88875dbd25a9e9ca4f219ee706094fd3fc287'], 'release/build.sh': ['430926bd8d32a1a94b4ed8b1e9665d8aa84535701d582e3462ff015d80618a92', 'd536320249135b8ffe513f78bcfa12a10e0c9641c69b06a9b16a8b66e6887752'], 'release/existing.mjs': ['c6109ebeda5a4c1003f9cdc97556fd998c1bc37c5cd053f3137d426fdd15eb94', 'a723170c34ff6ed17521fb07f47ec5e7f6c6c402147e260c6762d8c620d78f6e'], 'release/connect-testflight.mjs': ['56b8498da02954228d3e0b55dd883d06a818cdf04707ba49f6ae5b0ce403e5ef', 'e06bdd753ff62d4a355558f3e0517b43374feb3ed5d2cfb3339ef48b59659858'], 'mobile/scripts/verify-ios176.mjs': ['16a13918bcf4e74d3ce33b3b5816fbd1b6ee3016266ff5a7afea38b103dfa7fc', '76d2fc413ba22a6136d2a356b923b2e2e981682eff8bc6c2fec1b5cd5e7192f6'], 'mobile/ios/App/App.xcodeproj/project.pbxproj': ['d57e5f0d15f7bb8ae7a4c67f5e8332fbdf25637c97657d4b3bd9b8c8c0ceb5a3', '2a008f6a9ac924316aa7a3c49eba90165f5f65b5aad5af12c049a132932602fd'], 'mobile/www/build-info.json': ['3b437b1e97b9377cdc182c21be1bbedd5f926c6670d418cdc16ee4ff14f01faa', 'f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6'], 'mobile/ios/App/App/public/build-info.json': ['3b437b1e97b9377cdc182c21be1bbedd5f926c6670d418cdc16ee4ff14f01faa', 'f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6']}
-          for name,(original,expected) in hashes.items():
-              path=pathlib.Path(name)
-              raw=path.read_bytes()
-              assert hashlib.sha256(raw).hexdigest()==original,name
-              source=raw.decode('utf8')
-              if name.endswith('/index.html'):
-                  updated=form(source)
-              elif name.endswith('/monthly-report.js'):
-                  updated=report(source)
-              else:
-                  updated=source.replace('176.1.1','176.1.2')
-              data=updated.encode('utf8')
-              assert hashlib.sha256(data).hexdigest()==expected,name
-              path.write_bytes(data)
-          PYMARK
-      - name: Verify internal 176.1.3 login screen and retained consent settings
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP/manee-candidate"
-          python3 - <<'PYLOGIN'
-          import hashlib, pathlib
-          hashes = {'mobile/www/index.html': ['ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c', 'adcaba80182ac5a6405cf974cd71cae278ee71a1bc6539b536ce61b169a9fbe3'], 'mobile/ios/App/App/public/index.html': ['ef7cf8e826f149b27c99350207b60d2a90eaf48d72d4a6ea3c4b5eb08a50622c', 'adcaba80182ac5a6405cf974cd71cae278ee71a1bc6539b536ce61b169a9fbe3'], 'release/build.sh': ['d536320249135b8ffe513f78bcfa12a10e0c9641c69b06a9b16a8b66e6887752', 'df2db2b3481fbebe502f0b705fa30057f3155f89cba3b0926522dd7f12921bc2'], 'release/existing.mjs': ['a723170c34ff6ed17521fb07f47ec5e7f6c6c402147e260c6762d8c620d78f6e', '50a4a90172b0b1232900fb0d6b5e204b15fe58f16fcd5b335e19207160f669a8'], 'release/connect-testflight.mjs': ['e06bdd753ff62d4a355558f3e0517b43374feb3ed5d2cfb3339ef48b59659858', '8714dde92783d2eef386bf8fde992b560b8a41042f61c410b506056551c604c0'], 'mobile/scripts/verify-ios176.mjs': ['76d2fc413ba22a6136d2a356b923b2e2e981682eff8bc6c2fec1b5cd5e7192f6', '9ee932e0139bc2d53f45e3fa8d38a988c97c89a38c05c60a4d94801587f2da26'], 'mobile/ios/App/App.xcodeproj/project.pbxproj': ['2a008f6a9ac924316aa7a3c49eba90165f5f65b5aad5af12c049a132932602fd', '2948f378d8df85d2800ec4b516f37f00e4ffe373132aae85e8953daa674be466'], 'mobile/www/build-info.json': ['f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6', 'ef8b1f5e58222e2bd5492ae8dfb7b9da6fd438b0a94ec42dacdba709dcf0f5b4'], 'mobile/ios/App/App/public/build-info.json': ['f5184687e6a8b12fbf3d9280fa8ecf2146e0b527e4bdc1013b5679acaf5bc2b6', 'ef8b1f5e58222e2bd5492ae8dfb7b9da6fd438b0a94ec42dacdba709dcf0f5b4']}
-          html_replacements = [('return \'<button type="button" data-install-settings>광고 설치 측정 설정</button>\';', 'return \'<button type="button" data-install-settings>\'+teamIcon(\'settings\')+\'<span class="tm-text"><strong>광고 설치 측정 설정</strong></span><span class="tm-chev" aria-hidden="true">›</span></button>\';'), ('html += installMeasurementSettingsButton()+\'<div class="ml-social-slot" data-social-layout="buttons">', 'html += \'<div class="ml-social-slot" data-social-layout="buttons">'), ("    html+=teamMenuRow('help','help','사용법·문의','근무 기록과 사용 안내')+'</div>';\n    html+=installMeasurementSettingsButton();", "    html+=installMeasurementSettingsButton();\n    html+=teamMenuRow('help','help','사용법·문의','근무 기록과 사용 안내')+'</div>';")]
-          for name, (before, after) in hashes.items():
-              path = pathlib.Path(name)
-              raw = path.read_bytes()
-              assert hashlib.sha256(raw).hexdigest() == before, name
-              value = raw.decode('utf-8')
-              if name.endswith('/index.html'):
-                  for old, new in html_replacements:
-                      assert value.count(old) == 1, name
-                      value = value.replace(old, new, 1)
-              else:
-                  assert '176.1.2' in value, name
-                  value = value.replace('176.1.2', '176.1.3')
-                  if name.endswith('/verify-ios176.mjs'):
-                      anchor = "assert.ok(html.includes('changeAuthChecklist')"
-                      assert value.count(anchor) == 1
-                      value = value.replace(anchor, 'assert.ok(!html.includes("html += installMeasurementSettingsButton()+\'<div class=\\"ml-social-slot\\""));\nassert.equal(html.split(\'installMeasurementSettingsButton()\').length - 1, 3);' + '\n' + anchor, 1)
-              data = value.encode('utf-8')
-              assert hashlib.sha256(data).hexdigest() == after, name
-              path.write_bytes(data)
-          print('Verified internal 176.1.3 login and post-login settings assets.')
-          PYLOGIN
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '22'
@@ -232,7 +105,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is True and options['destination']=='export'
           print('Apple export options verified for internal TestFlight only.')
           PY
-      - name: Archive, export and verify signed internal-only build 176.1.3
+      - name: Archive, export and verify signed internal-only build 177.1.1
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
@@ -255,7 +128,7 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-          MANEE_INTERNAL_BUILD: ios-176-internal
+          MANEE_INTERNAL_BUILD: ios-177-internal
         run: |
           set -euo pipefail
           node "$RUNNER_TEMP/manee-candidate/release/connect-testflight.mjs" | tee -a "$GITHUB_STEP_SUMMARY"
