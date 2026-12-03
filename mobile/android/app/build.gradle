@@ -16,6 +16,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (project.hasProperty('maneeNotices177')) {
+        sourceSets.debug.manifest.srcFile '../../notice-qa177/android-debug/AndroidManifest.xml'
+        sourceSets.debug.res.srcDir '../../notice-qa177/android-debug/res'
+    }
     signingConfigs {
         upload {
             def uploadPath = System.getenv('MANEE_ANDROID_UPLOAD_KEYSTORE')

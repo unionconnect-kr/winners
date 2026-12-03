@@ -40,6 +40,14 @@ with TemporaryDirectory(dir=mobile) as temp, ZipFile(bundle) as archive:
     html = (stage / "index.html").read_text()
     for marker in ("installMeasurementSettingsButton", "ManeeInstallMeasurement", "광고 설치 측정", "https://bhwuuxcrzxespkjlmqxr.supabase.co"):
         assert marker not in html, marker
+    # The archived QA build shared the Play package name. Route sign-in back to the test app.
+    native = stage / "native.js"
+    bridge = native.read_bytes()
+    old_scheme = b'scheme:"kr.co.manee.app"'
+    assert bridge.count(old_scheme) == 1
+    bridge = bridge.replace(old_scheme, b'scheme:"kr.co.manee.app.staging"')
+    assert digest(bridge) == spec["staging_native_sha256"]
+    native.write_bytes(bridge)
     out = mobile / "www"
     if out.exists() and any(out.iterdir()):
         raise SystemExit("Generate the release in a clean www directory.")

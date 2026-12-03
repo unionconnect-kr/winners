@@ -13,7 +13,8 @@ with ZipFile(sys.argv[1]) as apk:
     assert (info['versionName'],info['versionCode'],info['projectRef'],info['environment']) == ('1.77',82,'obpkzecgswnfuyhwvncd','staging')
     for name, entry in spec['assets'].items():
         if name != 'index.html':
-            assert hashlib.sha256(read(name)).hexdigest() == entry['sha256'], name
+            expected = spec['staging_native_sha256'] if name == 'native.js' else entry['sha256']
+            assert hashlib.sha256(read(name)).hexdigest() == expected, name
     for feature in ('bizinfo-stage.js','bizinfo-stage.css','member-notices.js','member-notices.css'):
         assert read(feature) == (mobile / 'src' / feature).read_bytes(), feature
     html = read('index.html')

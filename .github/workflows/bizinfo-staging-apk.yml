@@ -51,7 +51,8 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='kr.co.manee.app.staging.notices' versionCode='82' versionName='1.77-android-test'" "$RUNNER_TEMP/badging.txt"
-          if grep -E "uses-permission.*(AD_ID|AD_SERVICES|ADVERTISING)" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          grep -F "application-label:'매니 공고 테스트'" "$RUNNER_TEMP/badging.txt"
+          if grep -E "uses-permission.*(AD_ID|ADSERVICES|ADVERTISING)" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           python3 scripts/verify-notice-qa177.py "$apk"
           cp "$apk" MANEE-1.77-Notices-Test.apk
       - uses: actions/upload-artifact@v4
