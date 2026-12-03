@@ -20,7 +20,7 @@ with ZipFile(sys.argv[1]) as apk:
     html = read('index.html')
     assert html == (mobile / 'www/index.html').read_bytes()
     assert html.count(b'<manee-notice-card>') == 1
-    assert all(x in html for x in (b"staging_bizinfo_board",b"staging_member_notices",b'autoCloseChecklistForDate'))
+    assert all(x in html for x in (b"staging_support_board",b"<manee-support-board>",b"maneeSupportOwnerNavigation",b"staging_member_notices",b'autoCloseChecklistForDate'))
     assert all(x not in html + read('native.js') for x in (b'ManeeInstallMeasurement', '광고 설치 측정'.encode(), b'https://bhwuuxcrzxespkjlmqxr.supabase.co'))
     for name in apk.namelist():
         if name.startswith('classes') and name.endswith('.dex'):

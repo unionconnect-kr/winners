@@ -3,22 +3,31 @@
   const config = window.MANEE_CONFIG;
   if (config?.environment !== 'staging' || config.projectRef !== 'obpkzecgswnfuyhwvncd') return;
 
-  const homeLimit = 3;
-  const categories = ['전체', '정책자금·대출', '지원사업'];
-  let pending, cache, expires = 0, activeBoard;
-
-  async function feed() {
-    if (cache && Date.now() < expires) return cache;
-    if (!pending) {
-      pending = Promise.resolve().then(() => window.maneeReadBizinfo()).then(({data, error}) => {
-        if (error || !Array.isArray(data?.items)) throw Error('공고를 불러오지 못했어요.');
-        // staging_bizinfo_board returns reviewed publications ordered by posted DESC NULLS LAST, id.
-        cache = data;
-        expires = Date.now() + 60000;
-        return data;
-      }).finally(() => { pending = null; });
+  const route = () => window.maneeSupportRoute;
+  const categories = ['', '정책자금·대출', '지원사업'];
+  let user, view, cache = new Map(), writes = new Set();
+  function session() {
+    const next = route()?.user();
+    if (user !== next || !view) {
+      user = next;
+      view = {query:'', category:'', favorites:false, page:1, id:null, listY:0, focusId:null};
+      cache = new Map();
+      writes = new Set();
     }
-    return pending;
+    return view;
+  }
+  function read(action, payload = {}) {
+    session();
+    if (!user) return Promise.reject(Error('로그인이 필요해요.'));
+    const key = JSON.stringify([action,payload]);
+    const entries = cache;
+    const current = entries.get(key);
+    if (current && current.until > Date.now()) return current.value;
+    if (entries.size >= 32) entries.delete(entries.keys().next().value);
+    const value = Promise.resolve().then(() => route().rpc(action,payload));
+    entries.set(key,{value,until:Date.now()+30000});
+    value.catch(() => { if (entries.get(key)?.value === value) entries.delete(key); });
+    return value;
   }
 
   function element(tag, text, className) {
@@ -144,153 +153,253 @@
     footer.hidden = !footer.childElementCount;
   }
 
-  function lockPage(opener) {
-    const root = document.documentElement;
-    const scroll = document.scrollingElement;
-    const x = window.scrollX, y = window.scrollY;
-    const parents = [];
-    for (let n = opener?.parentElement; n && n !== document.body; n = n.parentElement) {
-      if (n !== scroll && (n.scrollHeight > n.clientHeight || n.scrollWidth > n.clientWidth)) {
-        parents.push([n, n.scrollLeft, n.scrollTop]);
-      }
-    }
-    root.style.setProperty('--biz-lock-top', -y + 'px');
-    root.style.setProperty('--biz-lock-left', -x + 'px');
-    root.classList.add('biz-open');
-    return () => {
-      root.classList.remove('biz-open');
-      root.style.removeProperty('--biz-lock-top');
-      root.style.removeProperty('--biz-lock-left');
-      opener?.focus({preventScroll: true});
-      for (const [node, left, top] of parents) { node.scrollLeft = left; node.scrollTop = top; }
-      window.scrollTo({left:x, top:y, behavior:'instant'});
-    };
-  }
-
-  function containGestures(dlg, body) {
-    const atEdge = delta => delta < 0 ? body.scrollTop <= 0 :
-      delta > 0 && Math.ceil(body.scrollTop + body.clientHeight) >= body.scrollHeight;
-    const block = (event, delta) => {
-      if (event.cancelable && (!body.contains(event.target) || atEdge(delta))) event.preventDefault();
-    };
-    let y;
-    dlg.addEventListener('touchstart', event => { y = event.touches[0]?.clientY; }, {passive:true});
-    dlg.addEventListener('touchmove', event => {
-      if (event.touches.length !== 1) return;
-      const next = event.touches[0].clientY;
-      if (y !== undefined) block(event, y - next);
-      y = next;
-    }, {passive:false});
-    dlg.addEventListener('wheel', event => { if (!event.ctrlKey) block(event, event.deltaY); }, {passive:false});
-  }
-
-  function openBoard(data, first, opener = document.activeElement) {
-    if (activeBoard) return;
-    const dlg = element('dialog', null, 'biz-sheet');
-    dlg.setAttribute('aria-labelledby', 'biz-board-title');
-    const header = element('div', null, 'biz-bar');
-    const title = element('h2');
-    title.id = 'biz-board-title'; title.tabIndex = -1;
-    const back = button('‹ 목록', () => paintList(true), 'biz-back');
-    const close = button('닫기', closeBoard, 'biz-close');
-    header.append(back, title, close);
-    const filters = element('div', null, 'biz-tabs');
-    filters.setAttribute('role', 'group'); filters.setAttribute('aria-label', '공고 분류');
-    const body = element('div', null, 'biz-scroll');
-    const footer = element('div', null, 'biz-footer');
-    dlg.append(header, filters, body, footer);
-    let choice = '전체', listOffset = 0, listId, inDetail = false;
-    function paintList(restore) {
-      inDetail = false; back.hidden = true; title.textContent = '소상공인 공고';
-      filters.hidden = false; footer.hidden = true;
-      for (const b of filters.children) b.setAttribute('aria-pressed', String(b.textContent === choice));
-      const rows = data.items.filter(item => choice === '전체' || item.category === choice);
-      body.replaceChildren();
-      for (const item of rows) {
-        const row = noticeRow(item, n => {
-          listOffset = body.scrollTop; listId = n.id;
-          paintDetail(n);
-        });
-        row.dataset.notice = item.id;
-        body.append(row);
-      }
-      if (!rows.length) body.append(element('p', '표시할 공고가 없어요.', 'biz-message'));
-      body.scrollTop = restore ? listOffset : 0;
-      if (restore) {
-        const target = [...body.children].find(n => n.dataset.notice === listId);
-        (target || title).focus({preventScroll:true});
-      }
-    }
-    function paintDetail(item) {
-      inDetail = true; title.textContent = '공고 상세'; back.hidden = false; filters.hidden = true;
-      body.replaceChildren(); footer.replaceChildren(); detail(item, body, footer); body.scrollTop = 0;
-      if (dlg.open) title.focus({preventScroll:true});
-    }
-    for (const name of categories) {
-      filters.append(button(name, () => { choice = name; listOffset = 0; listId = null; paintList(false); }));
-    }
-
-    const backAction = () => { if (inDetail) paintList(true); else closeBoard(); return true; };
-    dlg.addEventListener('cancel', event => { event.preventDefault(); backAction(); });
-    dlg.addEventListener('click', event => {
-      if (event.target !== dlg) return;
-      const r = dlg.getBoundingClientRect();
-      if (event.clientX < r.left || event.clientX > r.right || event.clientY < r.top || event.clientY > r.bottom) closeBoard();
-    });
-    containGestures(dlg, body);
-    first ? paintDetail(first) : paintList(false);
-    document.body.append(dlg);
-    const unlock = lockPage(opener);
-    const previousBack = window.MANEE_HANDLE_BACK;
-    activeBoard = dlg;
-    window.MANEE_HANDLE_BACK = backAction;
-    function closeBoard() {
-      dlg.close();
-      cleanup();
-    }
-    function cleanup() {
-      if (activeBoard !== dlg) return;
-      if (window.MANEE_HANDLE_BACK === backAction) window.MANEE_HANDLE_BACK = previousBack;
-      activeBoard = null; dlg.remove(); unlock();
-    }
-    dlg.addEventListener('close', cleanup, {once:true});
-    try { dlg.showModal(); title.focus({preventScroll:true}); }
-    catch (error) { cleanup(); throw error; }
-  }
-
-  window.maneeShowLinkedNotice = async id => {
-    const data = await feed();
-    const item = data.items.find(row => row.id === id || row.aliases?.includes(id));
-    if (!item) throw Error('현재 게시 중인 공고를 찾을 수 없어요.');
-    openBoard(data, item);
-  };
-  window.maneeOpenSupportNotices = async opener => openBoard(await feed(), null, opener);
-
+  // Use the home renderer's own decorative section icon, just like sales and attendance.
   class NoticeCard extends HTMLElement {
     async connectedCallback() {
-      this.classList.add('oh-card', 'biz-card');
+      this.classList.add('oh-card','biz-card');
+      this.setAttribute('role','region');
+      this.setAttribute('aria-label','소상공인 공고');
       const header = element('div', null, 'oh-ov-head biz-card-head');
-      const all = button('전체보기 ›', () => this.load(true, all), 'biz-all');
-      all.setAttribute('aria-label', '소상공인 공고 전체보기');
-      header.append(element('h3', '소상공인 공고'), all);
+      const heading = element('h3', null, 'owner-ledger-title');
+      const title = button('소상공인 공고', () => route().open(), 'biz-heading-button');
+      title.insertAdjacentHTML('afterbegin', route().icon());
+      heading.append(title);
+      const all = button('전체보기 ›', () => route().open(), 'biz-all');
+      all.setAttribute('aria-label','소상공인 공고 전체보기');
+      header.append(heading,all);
+      this.onclick=e=>{ if (!e.target.closest('button,a')) route().open(); };
       this.rows = element('div', null, 'biz-home-rows');
-      this.replaceChildren(header, this.rows);
-      await this.load(false);
+      this.replaceChildren(header,this.rows);
+      await this.load();
     }
-    async load(showAll, opener) {
+    async load() {
+      const account = route().user(), target = this.rows;
+      target.replaceChildren(element('p','공고를 불러오는 중이에요.','biz-message'));
       try {
-        const data = await feed();
-        if (!this.isConnected) return;
-        const rows = data.items.slice(0, homeLimit).map(item => noticeRow(item, (n, row) => openBoard(data, n, row)));
-        this.rows.replaceChildren(...rows);
-        if (!rows.length) this.rows.append(element('p', '현재 게시된 공고가 없어요.', 'biz-message'));
-        if (showAll) openBoard(data, null, opener);
+        const {items} = await read('home');
+        if (!this.isConnected || account !== route().user() || this.rows !== target) return;
+        target.replaceChildren(...items.map(n => noticeRow(n, row => route().open(row.id))));
+        if (!items.length) target.append(element('p','현재 게시된 공고가 없어요.','biz-message'));
       } catch {
-        if (!this.isConnected) return;
-        this.rows.replaceChildren(element('p', '공고를 불러오지 못했어요.', 'biz-message'),
-          button('다시 시도', () => this.load(showAll, this.querySelector('.biz-all')), 'biz-retry'));
+        if (!this.isConnected || account !== route().user() || this.rows !== target) return;
+        target.replaceChildren(element('p','공고를 불러오지 못했어요.','biz-message'),button('다시 시도',() => this.load(),'biz-retry'));
       }
     }
   }
-  if (!customElements.get('manee-notice-card')) customElements.define('manee-notice-card', NoticeCard);
+  window.ManeeSupport = {
+    enter(id) {
+      const v = session();
+      v.id = id || null;
+      v.listY = 0;
+      v.focusId = null;
+    }
+  };
+  window.maneeShowLinkedNotice = async (id, stillOpen = () => true) => {
+    const account = route().user();
+    const {item} = await read('detail',{id});
+    if (account !== route().user() || !stillOpen()) return;
+    if (!item) throw Error('현재 게시 중인 공고를 찾을 수 없어요.');
+    if (!route().open(id)) throw Error('로그인 상태를 확인해 주세요.');
+  };
+  window.maneeOpenSupportNotices = () => route().open();
+
+  function heartIcon() {
+    const ns='http://www.w3.org/2000/svg';
+    const svg=document.createElementNS(ns,'svg'), path=document.createElementNS(ns,'path');
+    svg.setAttribute('viewBox','0 0 24 24');
+    svg.setAttribute('aria-hidden','true');
+    path.setAttribute('d','M20.1 4.9a5.1 5.1 0 0 0-7.2 0L12 5.8l-.9-.9a5.1 5.1 0 0 0-7.2 7.2L12 20.3l8.1-8.2a5.1 5.1 0 0 0 0-7.2Z');
+    svg.append(path);
+    return svg;
+  }
+
+  class SupportBoard extends HTMLElement {
+    connectedCallback() {
+      this.classList.add('biz-board');
+      this.account = route().user();
+      this.version = 0;
+      this.paint();
+    }
+    disconnectedCallback() {
+      clearTimeout(this.timer);
+      this.version++;
+    }
+    live(version) {
+      return this.isConnected && this.account === route().user() && version === this.version;
+    }
+    back() {
+      if (session().id) {
+        view.id=null;
+        this.paint(true);
+      } else route().leave();
+      return true;
+    }
+    select(item) {
+      view.listY = window.scrollY;
+      view.focusId = item.id;
+      view.id = item.id;
+      this.paint();
+      window.scrollTo(0,0);
+      this.querySelector('.biz-list-back')?.focus({preventScroll:true});
+    }
+    paint(restore=false) {
+      clearTimeout(this.timer);
+      session();
+      this.replaceChildren();
+      this.status = element('p',null,'biz-status');
+      this.status.setAttribute('role','status');
+      if (view.id) {
+        const back=button('‹ 공고 목록',()=>this.back(),'biz-list-back');
+        this.body=element('article',null,'biz-detail');
+        this.append(back,this.body,this.status);
+        this.loadDetail();
+      } else {
+        this.controls();
+        this.loadList(restore);
+      }
+    }
+    controls() {
+      const tools=element('div',null,'biz-tools');
+      this.input=element('input',null,'biz-search');
+      this.input.type='search';
+      this.input.maxLength=120;
+      this.input.placeholder='공고명 또는 기관 검색';
+      this.input.setAttribute('aria-label','공고명 또는 기관 검색');
+      this.input.value=view.query;
+      const search=()=>{
+        clearTimeout(this.timer);
+        view.query=this.input.value;
+        view.page=1;
+        this.version++;
+        this.results.replaceChildren();
+        this.pager.replaceChildren();
+        this.caption.textContent='검색 중이에요.';
+        this.timer=setTimeout(()=>this.loadList(),220);
+      };
+      this.input.addEventListener('input',search);
+      this.input.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();clearTimeout(this.timer);this.loadList();}});
+      this.savedFilter=button('즐겨찾기',()=>{
+        clearTimeout(this.timer);
+        view.favorites=!view.favorites; view.page=1;
+        this.loadList();
+      },'biz-saved-filter');
+      this.savedFilter.prepend(heartIcon());
+      tools.append(this.input,this.savedFilter);
+      this.tabs=element('div',null,'biz-tabs');
+      this.tabs.setAttribute('role','group');this.tabs.setAttribute('aria-label','공고 유형');
+      for (const category of categories) this.tabs.append(button(category || '전체',()=>{
+        clearTimeout(this.timer);
+        view.category=category;view.page=1;this.loadList();
+      }));
+      this.caption=element('p',null,'biz-count');
+      this.caption.setAttribute('aria-live','polite');
+      this.results=element('div',null,'biz-results');
+      this.pager=element('nav',null,'biz-pager');
+      this.pager.setAttribute('aria-label','공고 페이지');
+      this.append(tools,this.tabs,this.caption,this.results,this.pager,this.status);
+    }
+    favorite(item) {
+      const control=button('',async()=>{
+        const activeWrites=writes;
+        if (activeWrites.has(item.id)) return;
+        activeWrites.add(item.id);
+        control.disabled=true;
+        this.status.textContent='';
+        try {
+          const result=await route().rpc('favorite',{id:item.id,saved:!item.favorite});
+          if (this.account!==route().user() || writes!==activeWrites) return;
+          if (typeof result?.favorite!=='boolean') throw Error('removed');
+          cache.clear();
+          const current=document.querySelector('manee-support-board');
+          if (current?.account===this.account) {
+            if (view.id) await current.loadDetail(); else await current.loadList(false,true);
+          }
+        } catch {
+          if (this.isConnected && this.account===route().user()) this.status.textContent='즐겨찾기를 저장하지 못했어요. 다시 시도해 주세요.';
+        } finally {
+          activeWrites.delete(item.id);
+          control.disabled=false;
+          if (this.isConnected) this.querySelectorAll('.biz-heart').forEach(b=>{if(b.dataset.id===item.id)b.disabled=false;});
+        }
+      },'biz-heart');
+      control.append(heartIcon());
+      control.dataset.id=item.id;
+      control.setAttribute('aria-pressed',String(!!item.favorite));
+      control.setAttribute('aria-label',item.title+' 즐겨찾기');
+      control.disabled=writes.has(item.id);
+      return control;
+    }
+    retry(target,fn) {
+      target.replaceChildren(element('p','공고를 불러오지 못했어요.','biz-message'),button('다시 시도',fn,'biz-retry'));
+    }
+    async loadList(restore=false, keepRows=false) {
+      if (!this.isConnected || view.id) return;
+      const version=++this.version, v=session();
+      this.savedFilter.setAttribute('aria-pressed',String(v.favorites));
+      [...this.tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(categories[i]===v.category)));
+      this.caption.textContent='공고를 불러오는 중이에요.';
+      if (!keepRows) {this.results.replaceChildren();this.pager.replaceChildren();}
+      try {
+        const data=await read('list',{query:v.query.trim(),category:v.category,favorites:v.favorites,page:v.page});
+        if (!this.live(version)) return;
+        if (keepRows) {this.results.replaceChildren();this.pager.replaceChildren();}
+        v.page=data.page;
+        this.caption.textContent='공고 '+data.total.toLocaleString('ko-KR')+'건 · 최신순';
+        for (const item of data.items) {
+          const row=element('div',null,'biz-result'), open=noticeRow(item,n=>this.select(n));
+          open.dataset.id=item.id;
+          row.append(open,this.favorite(item));this.results.append(row);
+        }
+        if (!data.items.length) {
+          const message=v.query.trim()||v.category?'조건에 맞는 공고가 없어요.':v.favorites?'즐겨찾기한 공고가 없어요.':'현재 게시된 공고가 없어요.';
+          this.results.append(element('p',message,'biz-message'));
+        }
+        if (data.pages>1) this.pages(data.page,data.pages);
+        if (restore) {
+          window.scrollTo(0,v.listY);
+          [...this.results.querySelectorAll('.biz-row')].find(row=>row.dataset.id===v.focusId)?.focus({preventScroll:true});
+        }
+      } catch {
+        if (this.live(version)) {this.caption.textContent='';this.retry(this.results,()=>this.loadList(restore));}
+      }
+    }
+    pages(page,total) {
+      const move=n=>{view.page=n;this.loadList();this.scrollIntoView({block:'start'});};
+      const arrow=(label,n,disabled)=>{const b=button(label,()=>move(n));b.disabled=disabled;return b;};
+      this.pager.append(arrow('이전',page-1,page<=1));
+      const start=Math.max(1,Math.min(page-1,total-2));
+      for(let n=start;n<=Math.min(total,start+2);n++){
+        const b=button(String(n),()=>move(n));b.setAttribute('aria-label',n+'페이지');
+        if (n===page) b.setAttribute('aria-current','page');
+        this.pager.append(b);
+      }
+      this.pager.append(arrow('다음',page+1,page>=total));
+      if (total>5) {
+        const jump=element('form',null,'biz-jump'), label=element('label','페이지 이동');
+        const input=element('input');
+        input.type='number';input.inputMode='numeric';input.min='1';input.max=String(total);input.required=true;input.value=String(page);
+        label.append(input);
+        const submit=element('button','이동');submit.type='submit';
+        jump.append(label,element('span','/ '+total),submit);
+        jump.onsubmit=e=>{e.preventDefault();if(input.validity.valid)move(Number(input.value));};
+        this.pager.append(jump);
+      }
+    }
+    async loadDetail() {
+      const version=++this.version, id=view.id;
+      this.body.replaceChildren(element('p','공고를 불러오는 중이에요.','biz-message'));
+      try {
+        const {item}=await read('detail',{id});
+        if (!this.live(version)) return;
+        this.body.replaceChildren();
+        if (!item) {this.body.append(element('p','현재 게시 중인 공고를 찾을 수 없어요.','biz-message')); return;}
+        const footer=element('footer',null,'biz-footer');
+        detail(item,this.body,footer);
+        this.body.querySelector('.biz-detail-head').append(this.favorite(item));
+        this.body.append(footer);
+      } catch { if(this.live(version)) this.retry(this.body,()=>this.loadDetail()); }
+    }
+  }
+  customElements.define('manee-notice-card',NoticeCard);
+  customElements.define('manee-support-board',SupportBoard);
 })();

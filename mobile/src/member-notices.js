@@ -21,8 +21,8 @@
  async function details(nid,user,showError=true){
   try{
    const row=await ctx().rpc('open',{id:nid});if(!same(user))return;
-   const {actions,error}=dialogView(row.title,row.body);
-   if(row.related_id)actions.append(btn('연결된 공고 보기',async()=>{try{await window.maneeShowLinkedNotice(row.related_id);}catch(e){error.textContent=e.message;}},'mn-primary'));
+   const {d,actions,error}=dialogView(row.title,row.body);
+   if(row.related_id)actions.append(btn('연결된 공고 보기',async()=>{try{await window.maneeShowLinkedNotice(row.related_id,()=>same(user)&&dialog===d);if(dialog===d)endDialog();}catch(e){error.textContent=e.message;}},'mn-primary'));
    actions.append(btn('닫기',endDialog));shown=row.id;at=0;void refresh(true);
   }catch(e){if(same(user)&&showError){const {actions}=dialogView('공지 확인',e.message);actions.append(btn('닫기',endDialog));}}
  }

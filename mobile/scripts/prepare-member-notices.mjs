@@ -15,7 +15,7 @@ if(page.includes("sessionStorage.getItem('manee-qa-stage')")){
 page=once(page,'  function render(){',`  window.maneeMemberContext = {
     user:()=>state.authProfile?.user_id || null,
     ready:()=>state.splashDone && !state.loading && !!state.authProfile?.user_id,
-    home:()=>state.role==='storeOwner'?state.section==='dashboard'&&!state.showAddStoreForm&&!state.showOwnerSalesForm:(state.role==='staff'&&state.staffView==='home')||(state.role==='landing'&&state.landingMode==='auth-account'),
+    home:()=>!state.supportMemberView && (state.role==='storeOwner'?state.section==='dashboard'&&!state.showAddStoreForm&&!state.showOwnerSalesForm:(state.role==='staff'&&state.staffView==='home')||(state.role==='landing'&&state.landingMode==='auth-account')),
     rpc:async(action,data={})=>{const {data:result,error}=await db.rpc('staging_member_notices',{p_action:action,p_data:data});if(error)throw Error('회원 공지를 확인하지 못했어요. 다시 시도해 주세요.');return result;}
   };
   function render(){

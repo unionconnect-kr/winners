@@ -18,6 +18,12 @@ jobs:
       - run: python -m pip install playwright==1.62.0
       - run: python -m playwright install --with-deps chromium
       - run: python mobile/tests/bizinfo-board-ui.py
+      - name: Test navigation on the actual 1.77 staging app
+        working-directory: mobile
+        run: |
+          python scripts/prepare-notice-qa177.py
+          node scripts/prepare-bizinfo-stage.mjs
+          python tests/support-runtime-ui.py
   apk:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -50,14 +56,14 @@ jobs:
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
-          grep -F "package: name='kr.co.manee.app.staging.notices' versionCode='82' versionName='1.77-android-test'" "$RUNNER_TEMP/badging.txt"
-          grep -F "application-label:'매니 공고 테스트'" "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='kr.co.manee.app.staging.support' versionCode='82' versionName='1.77-android-test'" "$RUNNER_TEMP/badging.txt"
+          grep -F "application-label:'매니 정부지원 테스트'" "$RUNNER_TEMP/badging.txt"
           if grep -E "uses-permission.*(AD_ID|ADSERVICES|ADVERTISING)" "$RUNNER_TEMP/badging.txt"; then exit 1; fi
           python3 scripts/verify-notice-qa177.py "$apk"
-          cp "$apk" MANEE-1.77-Notices-Test.apk
+          cp "$apk" MANEE-1.77-Government-Support-Test.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: MANEE-1.77-Notices-Test
-          path: mobile/MANEE-1.77-Notices-Test.apk
+          name: MANEE-1.77-Government-Support-Test
+          path: mobile/MANEE-1.77-Government-Support-Test.apk
           if-no-files-found: error
           retention-days: 14
