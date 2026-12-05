@@ -1,4 +1,4 @@
-name: MANEE iOS 1.75 App Review
+name: Prepare MANEE iOS 1.79 App Review
 on:
   push:
     branches: [codex/stores-175-review-20261202]
@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
-      - name: Check the App Store record for the verified iPhone build
+      - name: Attach the verified iPhone build to its existing App Review version
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -22,7 +22,7 @@ jobs:
           node --input-type=module <<'NODE'
           import {appendFileSync} from 'node:fs';
           import {sign} from 'node:crypto';
-          const app='6820833544', bundle='kr.co.manee.app', marketing='1.75', buildNumber='175.1.2';
+          const app='6820833544', bundle='kr.co.manee.app', marketing='1.79', buildNumber='179.1.1';
           const ref=(type,id)=>({type,id});
           const rel=(type,id)=>({data:ref(type,id)});
           const esc=encodeURIComponent;
@@ -58,15 +58,44 @@ jobs:
           ok(builds.length===1&&attrs(builds[0]).version===buildNumber&&attrs(builds[0]).processingState==='VALID'&&attrs(builds[0]).usesNonExemptEncryption===false&&!attrs(builds[0]).expired,'BUILD_MATCH');
           const build=builds[0], pre=(await api('/v1/builds/'+id(build.id)+'/preReleaseVersion')).data;
           ok(attrs(pre).version===marketing&&attrs(pre).platform==='IOS','BUILD_PRE_VERSION');
-          const versions=rows(await api(appScope+'/appStoreVersions?filter[platform]=IOS&limit=100'));
-          const target=versions.find(v=>attrs(v).versionString===marketing&&attrs(v).platform==='IOS');
-          const activeSubs=rows(await api(appScope+'/reviewSubmissions?filter[platform]=IOS&limit=100')).filter(x=>!['COMPLETE','CANCELED'].includes(attrs(x).state));
-          const result={app,marketing,build:attrs(build).version,processing:attrs(build).processingState,audience:attrs(build).buildAudienceType||null,primaryLocale:attrs(appInfo).primaryLocale,versions:versions.slice(0,6).map(x=>({id:x.id,version:attrs(x).versionString,state:state(x),release:attrs(x).releaseType})),submissions:activeSubs.map(x=>({id:x.id,state:attrs(x).state})),selected:null};
-          if(target){
-            const url='/v1/appStoreVersions/'+id(target.id);
-            const [b,locales,review,phased]=await Promise.all([api(url+'/build','GET',undefined,true),api(url+'/appStoreVersionLocalizations?limit=50'),api(url+'/appStoreReviewDetail','GET',undefined,true),api(url+'/appStoreVersionPhasedRelease','GET',undefined,true)]);
-            const d=attrs(review.data);
-            result.selected={versionId:target.id,build:attrs(b.data).version||null,releaseType:attrs(target).releaseType,locales:rows(locales).map(x=>({locale:attrs(x).locale,whatsNewPresent:!!attrs(x).whatsNew})),reviewLoginPresent:!!(d.demoAccountName&&d.demoAccountPassword),reviewContactPresent:!!(d.contactEmail&&d.contactPhone),notesPresent:!!d.notes,phased:attrs(phased.data).phasedReleaseState||null};
+          const versions = rows(await api(appScope + '/appStoreVersions?filter[platform]=IOS&limit=100'));
+          const version = versions.find(v => attrs(v).versionString === marketing && attrs(v).platform === 'IOS');
+          ok(version && attrs(build).buildAudienceType === 'APP_STORE_ELIGIBLE', 'VERSION_OR_BUILD_NOT_READY');
+          const versionId = id(version.id), url = '/v1/appStoreVersions/' + versionId;
+          const [selection, review, locales] = await Promise.all([
+            api(url + '/build', 'GET', undefined, true), api(url + '/appStoreReviewDetail'),
+            api(url + '/appStoreVersionLocalizations?limit=50')
+          ]);
+          const selected = selection.data, detail = review.data;
+          const publicState = state(version);
+          if (['WAITING_FOR_REVIEW','IN_REVIEW','PENDING_DEVELOPER_RELEASE','READY_FOR_SALE','READY_FOR_DISTRIBUTION'].includes(publicState)) {
+            ok(selected?.id === build.id, 'SUBMITTED_VERSION_HAS_DIFFERENT_BUILD');
+            summary({marketing, buildNumber, status:publicState, release:attrs(version).releaseType});
+          } else {
+            ok(['PREPARE_FOR_SUBMISSION','READY_FOR_REVIEW'].includes(publicState), 'UNEXPECTED_VERSION_STATE');
+            ok(!selected || selected.id === build.id, 'ANOTHER_BUILD_IS_SELECTED');
+            ok(attrs(version).releaseType === 'AFTER_APPROVAL', 'AUTOMATIC_RELEASE_SETTING_CHANGED');
+            const localizations = rows(locales);
+            ok(localizations.some(l => attrs(l).locale === attrs(appInfo).primaryLocale && attrs(l).whatsNew?.trim()),'PRIMARY_RELEASE_NOTES_MISSING');
+            const account = attrs(detail);
+            ok(detail && account.contactEmail && account.contactPhone && account.demoAccountName && account.demoAccountPassword,'REVIEW_ACCESS_FIELDS_MISSING');
+            const heading = 'MANEE 1.79 (179.1.1) — App Review';
+            const guide = [
+              heading,
+              'Employees can choose “다음에 하기” (Later) on the store-code screen after sign-up. Their home shows “매장 연결하기” (Connect a store) until their request is approved.',
+              'In a daily sales report, actual clock records take priority. For staff without a clock record, a scheduled shift is suggested and only affects payroll after explicit confirmation. Managers can also add, edit or remove manual work.',
+              'Former employees with a linked staff record can view their own past shifts and finalized pay in “이전 매장 근무·급여”.'
+            ].join('\n\n');
+            if (!selected) await api(url + '/relationships/build','PATCH',{data:ref('builds',build.id)});
+            if (!(account.notes || '').startsWith(heading)) {
+              const prior = (account.notes || '').trim();
+              const combined = guide + (prior ? '\n\nPrevious review and test-account instructions\n' + prior : '');
+              ok(combined.length <= 4000, 'REVIEW_NOTES_REQUIRE_EDITOR');
+              await api('/v1/appStoreReviewDetails/' + id(detail.id), 'PATCH',
+                {data:{...ref('appStoreReviewDetails',detail.id),attributes:{notes:combined}}});
+            }
+            const [saved, checked, savedReview] = await Promise.all([api(url + '/build'),api(url),api(url + '/appStoreReviewDetail')]);
+            ok(saved.data?.id === build.id && attrs(savedReview.data).notes?.startsWith(heading) && attrs(checked.data).releaseType === 'AFTER_APPROVAL','DRAFT_VERIFICATION_FAILED');
+            summary({app,marketing,buildNumber,versionId,buildId:build.id,status:state(checked.data),release:attrs(checked.data).releaseType,submitted:false});
           }
-          summary(result);
           NODE
