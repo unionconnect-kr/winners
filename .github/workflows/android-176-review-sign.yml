@@ -17,10 +17,10 @@ jobs:
     permissions:
       contents: write
     env:
-      INPUT_HASH: 5ea807864a1e5215112844932003256c867035f6b91afc2cc8dd85eb83e1731d
-      INPUT_SIZE: "7255529"
-      INPUT_NAME: MANEE-1.79-code87-input.aab
-      OUTPUT_NAME: MANEE-1.79-code87-upload-signed.aab
+      INPUT_HASH: f2170b369065842d076151986c65b9e521889ad0409e12ef3b1fe9ae69f558ba
+      INPUT_SIZE: "7255981"
+      INPUT_NAME: MANEE-1.79-code88-input.aab
+      OUTPUT_NAME: MANEE-1.79-code88-upload-signed.aab
       RELEASE_TAG: manee-176-code81-review-private-draft
       UPLOAD_CERT: 5a6453520eff849365705342f563d6d55902a0047a6900cc70b977603cea9040
     steps:
@@ -61,8 +61,9 @@ jobs:
           with zipfile.ZipFile('input.aab') as z:
               assert z.testzip() is None and 'base/dex/classes.dex' in z.namelist()
               info=json.loads(z.read('base/assets/public/build-info.json'))
-              assert (info['releaseVersion'],info['versionCode'],info['environment'],info['releasePurpose'],info['androidPushProjectId'])==('1.79',87,'production','store-update','manee-production-3eafa')
-              assert hashlib.sha256(z.read('base/assets/public/index.html')).hexdigest()=='c98c3bb4ff7de9c1d57b9c709caa9a9342c0ffff13ed6b83429dbcd843f4edb2'
+              assert (info['releaseVersion'],info['versionCode'],info['environment'],info['releasePurpose'],info['androidPushProjectId'])==('1.79',88,'production','store-update','manee-production-3eafa')
+              assert hashlib.sha256(z.read('base/assets/public/index.html')).hexdigest()=='bc52781171e2228a0ea2ba7f1e51fbb486e1c6d915027365fd31cbe19aa78e77'
+              assert hashlib.sha256(z.read('base/assets/public/native.js')).hexdigest()=='ba93865673010a26af77c19776af9222b1650d153bdef30de120375aa244131f'
               assert info['projectRef']=='bhwuuxcrzxespkjlmqxr' and info['pushEnabled'] and info['billingEnabled']
               assert info['servicesOrigin']=='https://winners-staffapp.netlify.app'
               html=z.read('base/assets/public/index.html')
