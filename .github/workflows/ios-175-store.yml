@@ -1,4 +1,4 @@
-name: MANEE iOS 1.78 public App Store build
+name: MANEE iOS 1.79 public App Store build
 on:
   push:
     branches: [codex/ios-175-internal-20261202]
@@ -19,7 +19,7 @@ jobs:
     steps:
       - name: Retrieve the exact iPhone build from the private staging object
         env:
-          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS178_STORE_INPUT_URL }}
+          MANEE_INPUT_URL: ${{ secrets.MANEE_IOS179_STORE_INPUT_URL }}
         run: |
           set -euo pipefail
           umask 077
@@ -29,7 +29,7 @@ jobs:
           import hashlib, http.client, io, os, pathlib, ssl, stat, urllib.parse, zipfile
           url = urllib.parse.urlsplit(os.environ.get('MANEE_INPUT_URL', ''))
           hosts = {'obpkzecgswnfuyhwvncd.supabase.co', 'obpkzecgswnfuyhwvncd.storage.supabase.co'}
-          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.78-178.1.1-Store.zip'
+          path = '/storage/v1/object/sign/manee-ios169-input/MANEE-iOS-1.79-179.1.1-Store.zip'
           if url.scheme != 'https' or url.netloc not in hosts or url.path != path or not url.query or url.fragment:
               raise SystemExit('Missing or invalid temporary build input')
           origin = http.client.HTTPSConnection(url.hostname, timeout=45, context=ssl.create_default_context())
@@ -37,10 +37,10 @@ jobs:
               origin.request('GET', url.path + '?' + url.query)
               result = origin.getresponse()
               if result.status != 200: raise SystemExit('Temporary build input unavailable (HTTP %d)' % result.status)
-              data = result.read(6907855)
+              data = result.read(6914050)
           finally:
               origin.close()
-          if len(data) != 6907854 or hashlib.sha256(data).hexdigest() != '4d9339ad0eb6c2d167f8141f9387b177fcc64e7de3d38f21e914c9c49b4dd501':
+          if len(data) != 6914049 or hashlib.sha256(data).hexdigest() != '9ebce7ec1418c5560ea43ff2bda07f99965f4898ea30cf837c878f428b340daf':
               raise SystemExit('Build input checksum mismatch')
           with zipfile.ZipFile(io.BytesIO(data)) as src:
               assert len(src.namelist()) == len(set(src.namelist()))
@@ -105,7 +105,7 @@ jobs:
           assert options['testFlightInternalTestingOnly'] is False and options['destination']=='export'
           print('Apple export options verified for App Store eligibility.')
           PY
-      - name: Archive, export and verify signed App Store eligible build 178.1.1
+      - name: Archive, export and verify signed App Store eligible build 179.1.1
         if: steps.registration.outputs.exists == 'false'
         run: |
           cd "$RUNNER_TEMP/manee-candidate/mobile"
@@ -134,7 +134,7 @@ jobs:
           node --input-type=module <<'JS'
           import {makeToken} from './check-apple-connection.mjs';
           import {appendFileSync} from 'node:fs';
-          const path='/v1/builds?filter[app]=6820833544&filter[version]=178.1.1&limit=2';
+          const path='/v1/builds?filter[app]=6820833544&filter[version]=179.1.1&limit=2';
           for(let i=0;i<65;i++){
             const res=await fetch('https://api.appstoreconnect.apple.com'+path,{headers:{Authorization:'Bearer '+makeToken(process.env)},redirect:'error',signal:AbortSignal.timeout(20000)});
             if(!res.ok)throw Error('App Store lookup returned HTTP '+res.status);
@@ -142,8 +142,8 @@ jobs:
             if(data?.length>1)throw Error('More than one matching build');
             const b=data?.[0]?.attributes;
             if(b&&b.processingState!=='PROCESSING'){
-              if(b.version!=='178.1.1'||b.processingState!=='VALID'||b.expired||b.buildAudienceType!=='APP_STORE_ELIGIBLE')throw Error('Build did not become eligible for App Review');
-              const line='MANEE iOS 1.78 (178.1.1) VALID APP_STORE_ELIGIBLE';
+              if(b.version!=='179.1.1'||b.processingState!=='VALID'||b.expired||b.buildAudienceType!=='APP_STORE_ELIGIBLE')throw Error('Build did not become eligible for App Review');
+              const line='MANEE iOS 1.79 (179.1.1) VALID APP_STORE_ELIGIBLE';
               console.log(line);appendFileSync(process.env.GITHUB_STEP_SUMMARY,line+'\n');break;
             }
             if(i===64)throw Error('Apple is still processing the build');
